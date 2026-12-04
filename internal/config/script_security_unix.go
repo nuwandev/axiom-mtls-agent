@@ -139,15 +139,35 @@ func rejectSymlink(path string) error {
 // through the directory (rename/unlink operate on the containing
 // directory's permissions, not the target file's). This closes that gap
 // for action scripts, the audit log directory, and mTLS material.
+//
+// A symlinked ancestor (e.g. RHEL's usr-merge /bin -> /usr/bin) is allowed,
+// but then the directories above where it really points are walked too:
+// otherwise /opt/app -> /home/bob/app would pass while bob, who owns
+// /home/bob, could rename the real directory and put his own in its place.
 func requireSecureParentDir(target string, allowServiceOwned bool) error {
 	expectedUID := trustedOwnerUID(allowServiceOwned)
 	dir := filepath.Dir(target)
+	if err := requireSecureAncestors(dir, target, expectedUID); err != nil {
+		return err
+	}
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil // see the missing-directory case in requireSecureAncestors
+		}
+		return fmt.Errorf("resolving directory %q: %w", dir, err)
+	}
+	if real == dir {
+		return nil
+	}
+	return requireSecureAncestors(real, target, expectedUID)
+}
 
+// requireSecureAncestors checks dir and every directory above it, by name.
+func requireSecureAncestors(dir, target string, expectedUID uint32) error {
 	for {
-		// os.Stat (not Lstat) follows a symlinked directory to its real
-		// target, so a system path that is itself a symlink (e.g. RHEL's
-		// usr-merge /bin -> /usr/bin) is judged on the real directory's
-		// ownership/permissions rather than rejected outright.
+		// os.Stat (not Lstat) judges a symlinked directory on its real
+		// target; requireSecureParentDir also walks that target's parents.
 		info, err := os.Stat(dir)
 		if err != nil {
 			if os.IsNotExist(err) {
@@ -169,12 +189,13 @@ func requireSecureParentDir(target string, allowServiceOwned bool) error {
 		// bit is set (e.g. /tmp, mode 1777): sticky restricts unlink/rename
 		// to the file's owner, the directory's owner, or root, regardless
 		// of the write bits. So sticky + writable is not a hole; only
-		// writable-without-sticky is.
+		// writable-without-sticky is. The directory's owner keeps that
+		// power, so the owner check applies to sticky directories too.
 		sticky := info.Mode()&os.ModeSticky != 0
 		if info.Mode()&0o022 != 0 && !sticky {
 			return fmt.Errorf("directory %q is group- or world-writable without the sticky bit (mode %s); this would let an untrusted local user replace %q", dir, info.Mode().Perm(), target)
 		}
-		if !sticky && stat.Uid != 0 && stat.Uid != expectedUID {
+		if stat.Uid != 0 && stat.Uid != expectedUID {
 			return fmt.Errorf("directory %q is not owned by root (owner uid %d); a directory the service account owns lets it replace what is inside (set security.allow_service_owned_files: true only for development)", dir, stat.Uid)
 		}
 

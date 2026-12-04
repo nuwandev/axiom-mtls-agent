@@ -443,8 +443,10 @@ func (m *Manager) run(ctx context.Context, cancel context.CancelFunc, job *Job, 
 	}()
 
 	// Stopped before it ever started (agent shutting down): record it, do not
-	// execute anything.
-	if ctx.Err() != nil {
+	// execute anything. isStopping covers a job admitted just before Shutdown
+	// took its snapshot of live jobs but recorded just after: Shutdown never
+	// cancels it, so its context alone would let it run.
+	if ctx.Err() != nil || m.isStopping() {
 		m.finishWithoutRunning(job, StatusCancelled, interruptedReason)
 		unlock()
 		m.writeFinished(job, StatusCancelled, interruptedReason)

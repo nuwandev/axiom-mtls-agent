@@ -107,11 +107,22 @@ only to children — and each child is validated on its own when Axiom reads
 it. An **effective** (non-inherit-only) write ACE for an untrusted principal
 is still rejected.
 
+`server.key` must in addition grant read access to no principal other than
+those three, the service account and the account Axiom runs as.
+
+These leaf checks also limit the characters in the paths of `config.yaml` and
+the certificate, key and CRL files, as for scripts.
+
+Ancestor directories must not be reparse points (junction or symlink): the
+security descriptor read through one is its target's, while the walk would go
+on with the link's own parent.
+
 The one deliberate looseness, matching the Linux check's allowance for a
-service-account-owned directory: an ancestor **directory** may grant the
-service account write (the `logs\` tree legitimately needs it). Do not grant
-the service account write to `capabilities\` — the installer does not, and a
-leaf `.ps1` that *is* service-writable is still rejected.
+service-account-owned directory: the directories above `audit.path` and
+`jobs.state_path` may grant the service account write (the `logs\` tree
+legitimately needs it). Above scripts, `config.yaml` and the certificates the
+service account's write access is refused, like any other principal's
+(`security.allow_service_owned_files` lifts this for development only).
 
 `docs/development.md` describes what of this is unit-tested versus verified on
 a real host.

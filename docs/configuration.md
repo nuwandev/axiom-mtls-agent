@@ -194,7 +194,8 @@ evicted. The worst case is roughly
 about 4 GiB at the defaults (1000 x 2 x 2 MiB), if every job fills both
 streams. Size these to the host: for example `max_history: 200` and
 `max_bytes: 1048576` bound retained output at about 400 MiB. Per-request
-limits: body 64 KiB, 64 parameters, 4096 bytes per value; HTTP header and
+limits: body 64 KiB, 64 parameters, 4096 bytes per value, no NUL byte in a
+value; HTTP header and
 timeout limits are fixed in `cmd/axiom/main.go`. Connections can be capped with
 `agent.listen.max_connections`; Axiom does not rate limit new connections, TLS
 handshakes or requests other than triggers, so keep it behind your network
