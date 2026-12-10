@@ -361,7 +361,7 @@ a native service on the host OS.
 
 ## Current status
 
-Current release: **v2.0.1**. The API surface and config schema are stable
+Current release: **v2.3.0**. The API surface and config schema are stable
 within 2.x. 2.0 tightened several defaults (mandatory parameter patterns,
 handshake-level client certificates, owner-only job access, root-owned
 files); if you are upgrading from 1.x, read the breaking changes and
