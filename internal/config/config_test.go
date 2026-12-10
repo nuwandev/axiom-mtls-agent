@@ -100,6 +100,11 @@ authorization:
     ci-jenkins:
       actions:
         - sample.action
+
+# Not the default /var/log/axiom: its parent is group-writable on some
+# hosts (Ubuntu CI runners), which the ancestor check rightly refuses.
+audit:
+  path: ` + filepath.Join(dir, "audit.log") + `
 `
 }
 
@@ -503,6 +508,8 @@ actions:
 ` + parameterYAML + `
 authorization:
   identities: {}
+audit:
+  path: ` + filepath.Join(dir, "audit.log") + `
 `
 	_, err := Load(writeFixture(t, dir, "config.yaml", content, 0o640))
 	return err
@@ -588,6 +595,8 @@ actions:
     timeout: 5m
 authorization:
   identities: {}
+audit:
+  path: ` + filepath.Join(dir, "audit.log") + `
 `
 	_, err := Load(writeFixture(t, dir, "config.yaml", content, 0o640))
 	return err
@@ -717,8 +726,7 @@ func TestLoad_MaxRejectionsPerMinuteBounds(t *testing.T) {
 		ca := writeFixture(t, dir, "ca.crt", testCertPEM, 0o640)
 		cert := writeFixture(t, dir, "server.crt", testCertPEM, 0o640)
 		key := writeFixture(t, dir, "server.key", testKeyPEM, 0o600)
-		content := baseYAML(dir, script, ca, cert, key) + "\naudit:\n  path: " + filepath.Join(dir, "audit.log") +
-			"\n  max_rejections_per_minute: " + tc.value + "\n"
+		content := baseYAML(dir, script, ca, cert, key) + "  max_rejections_per_minute: " + tc.value + "\n"
 		cfg, err := Load(writeFixture(t, dir, "config.yaml", content, 0o640))
 		if (err != nil) != tc.wantErr {
 			t.Errorf("max_rejections_per_minute=%s: err = %v, wantErr %v", tc.value, err, tc.wantErr)

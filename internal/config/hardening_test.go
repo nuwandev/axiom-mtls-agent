@@ -134,8 +134,7 @@ func TestLoad_JobStatePath(t *testing.T) {
 	})
 	t.Run("the audit log cannot double as the state file", func(t *testing.T) {
 		_, err := loadWith(t, func(y, dir string) string {
-			p := dir + "/audit.log"
-			return y + "\naudit:\n  path: " + p + "\njobs:\n  state_path: " + p + "\n"
+			return y + "\njobs:\n  state_path: " + dir + "/audit.log\n"
 		})
 		if err == nil || !strings.Contains(err.Error(), "audit log") {
 			t.Fatalf("err = %v, want a refusal naming the audit log", err)
