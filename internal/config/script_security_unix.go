@@ -139,24 +139,61 @@ func rejectSymlink(path string) error {
 // through the directory (rename/unlink operate on the containing
 // directory's permissions, not the target file's). This closes that gap
 // for action scripts, the audit log directory, and mTLS material.
+//
+// A symlinked ancestor (e.g. RHEL's usr-merge /bin -> /usr/bin) is allowed,
+// but then the directories above where it really points are walked too:
+// otherwise /opt/app -> /home/bob/app would pass while bob, who owns
+// /home/bob, could rename the real directory and put his own in its place.
 func requireSecureParentDir(target string, allowServiceOwned bool) error {
 	expectedUID := trustedOwnerUID(allowServiceOwned)
 	dir := filepath.Dir(target)
-
+	if err := requireSecureAncestors(dir, target, expectedUID); err != nil {
+		return err
+	}
+	// Resolve the deepest directory that exists: when dir is not created
+	// yet, a symlink above it still decides where it will be created.
+	existing := dir
 	for {
-		// os.Stat (not Lstat) follows a symlinked directory to its real
-		// target, so a system path that is itself a symlink (e.g. RHEL's
-		// usr-merge /bin -> /usr/bin) is judged on the real directory's
-		// ownership/permissions rather than rejected outright.
+		real, err := filepath.EvalSymlinks(existing)
+		if err == nil {
+			if real == existing {
+				return nil
+			}
+			return requireSecureAncestors(real, target, expectedUID)
+		}
+		if !os.IsNotExist(err) {
+			return fmt.Errorf("resolving directory %q: %w", existing, err)
+		}
+		parent := filepath.Dir(existing)
+		if parent == existing {
+			return nil
+		}
+		existing = parent
+	}
+}
+
+// requireSecureAncestors checks dir and every directory above it, by name.
+func requireSecureAncestors(dir, target string, expectedUID uint32) error {
+	for {
+		// os.Stat (not Lstat) judges a symlinked directory on its real
+		// target; requireSecureParentDir also walks that target's parents.
 		info, err := os.Stat(dir)
 		if err != nil {
 			if os.IsNotExist(err) {
 				// The directory may not exist yet (e.g. the audit log
-				// directory, created by the installer/first run) — nothing
-				// to enforce until it exists; the audit package's own open
-				// call will fail closed if it's genuinely missing at
-				// startup.
-				break
+				// directory, created by the installer/first run). Whoever
+				// can create it is decided by the directories above, so
+				// keep walking. A dangling symlink is refused: its target
+				// could be created anywhere.
+				if _, lerr := os.Lstat(dir); lerr == nil {
+					return fmt.Errorf("directory %q is a symlink to a missing target; it could be created in an untrusted location", dir)
+				}
+				parent := filepath.Dir(dir)
+				if parent == dir {
+					break
+				}
+				dir = parent
+				continue
 			}
 			return fmt.Errorf("checking directory %q: %w", dir, err)
 		}
@@ -169,12 +206,13 @@ func requireSecureParentDir(target string, allowServiceOwned bool) error {
 		// bit is set (e.g. /tmp, mode 1777): sticky restricts unlink/rename
 		// to the file's owner, the directory's owner, or root, regardless
 		// of the write bits. So sticky + writable is not a hole; only
-		// writable-without-sticky is.
+		// writable-without-sticky is. The directory's owner keeps that
+		// power, so the owner check applies to sticky directories too.
 		sticky := info.Mode()&os.ModeSticky != 0
 		if info.Mode()&0o022 != 0 && !sticky {
 			return fmt.Errorf("directory %q is group- or world-writable without the sticky bit (mode %s); this would let an untrusted local user replace %q", dir, info.Mode().Perm(), target)
 		}
-		if !sticky && stat.Uid != 0 && stat.Uid != expectedUID {
+		if stat.Uid != 0 && stat.Uid != expectedUID {
 			return fmt.Errorf("directory %q is not owned by root (owner uid %d); a directory the service account owns lets it replace what is inside (set security.allow_service_owned_files: true only for development)", dir, stat.Uid)
 		}
 

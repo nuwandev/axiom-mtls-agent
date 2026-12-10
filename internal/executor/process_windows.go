@@ -123,7 +123,11 @@ func handleSignaled(h windows.Handle) bool {
 func processExited(pid uint32) bool {
 	h, err := windows.OpenProcess(windows.SYNCHRONIZE, false, pid)
 	if err != nil {
-		return true // cannot even open it — treat as gone
+		// os/exec holds a handle to the child until Wait, so its process
+		// object exists even after it exits: failing to open it says nothing
+		// about whether it is still running. Reporting "running" makes the
+		// caller kill it and fail closed instead of leaving it uncontained.
+		return false
 	}
 	defer windows.CloseHandle(h)
 	return handleSignaled(h)

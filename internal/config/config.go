@@ -130,6 +130,12 @@ func (p *Parameter) Validate(name string) error {
 	if len(p.Pattern) > MaxParameterPatternLen {
 		return fmt.Errorf("parameter %q: pattern exceeds %d bytes", name, MaxParameterPatternLen)
 	}
+	// Compiling the pattern on its own first proves its groups are balanced.
+	// Without that, a pattern such as "a)|(.*" would close the wrapper's
+	// group early and leave "^(?:a)" anchored at the start only.
+	if _, err := regexp.Compile(p.Pattern); err != nil {
+		return fmt.Errorf("parameter %q: invalid pattern: %w", name, err)
+	}
 	re, err := regexp.Compile(`^(?:` + p.Pattern + `)$`)
 	if err != nil {
 		return fmt.Errorf("parameter %q: invalid pattern: %w", name, err)
@@ -482,6 +488,9 @@ func (c *Config) validate() error {
 		if !actionNamePattern.MatchString(name) {
 			return fmt.Errorf("actions: invalid action name %q (must match %s)", name, actionNamePattern.String())
 		}
+		if a == nil {
+			return fmt.Errorf("actions.%s: has no settings", name)
+		}
 		a.Name = name
 		if err := validateAction(name, a, c.AllowServiceOwnedFiles); err != nil {
 			return err
@@ -492,7 +501,7 @@ func (c *Config) validate() error {
 		if !identityNamePattern.MatchString(identityName) {
 			return fmt.Errorf("authorization.identities: invalid identity name %q (must match %s)", identityName, identityNamePattern.String())
 		}
-		if len(id.Actions) == 0 {
+		if id == nil || len(id.Actions) == 0 {
 			return fmt.Errorf("authorization.identities.%s: must declare at least one action", identityName)
 		}
 		id.allowed = make(map[string]struct{}, len(id.Actions))

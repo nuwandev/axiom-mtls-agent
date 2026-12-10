@@ -640,6 +640,25 @@ func TestIntegration_OversizedParameterValueIsRejected(t *testing.T) {
 	}
 }
 
+func TestIntegration_ParameterValueWithNULIsRejected(t *testing.T) {
+	env := newTestEnv(t, nil)
+	certPEM, keyPEM := env.ca.issue(t, "ci-jenkins", x509.ExtKeyUsageClientAuth, 53)
+	client := env.clientFor(certPEM, keyPEM)
+
+	resp, err := client.Post(env.server.URL+"/v1/actions/sample.action", "application/json",
+		strings.NewReader(`{"parameters":{"tag":"v1\u0000x"}}`))
+	if err != nil {
+		t.Fatalf("POST: %v", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	// The action declares no parameters, so assert the NUL reason: an
+	// undeclared-parameter 400 would not show the check ran first.
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "NUL byte") {
+		t.Fatalf("status = %d body = %s, want 400 for the NUL byte", resp.StatusCode, body)
+	}
+}
+
 func TestIntegration_UndeclaredParameterIsRejected(t *testing.T) {
 	env := newTestEnv(t, nil)
 	certPEM, keyPEM := env.ca.issue(t, "ci-jenkins", x509.ExtKeyUsageClientAuth, 53)

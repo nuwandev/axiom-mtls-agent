@@ -112,7 +112,7 @@ func validateLeaf(path, requiredExt string) error {
 	if err := checkPathCharset(path); err != nil {
 		return fmt.Errorf("%q: %w", path, err)
 	}
-	fs, isReparse, isDir, err := readFileSec(path)
+	fs, isReparse, isDir, err := readSecurity(path)
 	if err != nil {
 		return fmt.Errorf("%q: %w", path, err)
 	}
@@ -135,21 +135,78 @@ func RejectReparsePoint(path string) error {
 	return nil
 }
 
+// ValidateTrustedFile verifies a file Axiom trusts at startup (the config,
+// CA, server certificate and key, CRL): the same leaf checks as a capability
+// script, without the extension rule. A private key must in addition be
+// readable by no principal other than the trusted ones and the account Axiom
+// runs as.
+func ValidateTrustedFile(path string, privateKey bool) error {
+	if err := ValidateProtectedFile(path); err != nil {
+		return err
+	}
+	if !privateKey {
+		return nil
+	}
+	fs, _, _, err := readSecurity(path)
+	if err != nil {
+		return fmt.Errorf("%q: %w", path, err)
+	}
+	if err := evaluatePrivateKeyReaders(fs, currentSID(), serviceSID()); err != nil {
+		return fmt.Errorf("%q %w", path, err)
+	}
+	return nil
+}
+
+// serviceAccount is the virtual account the installer runs the service as
+// and grants read access to the key. It is allowed to read the key even when
+// Axiom runs under another account (console mode on an installed host).
+const serviceAccount = `NT SERVICE\axiom`
+
+var (
+	svcOnce sync.Once
+	svcSID  string
+)
+
+// serviceSID is the SID of serviceAccount, or "" when it does not resolve
+// (the service is not installed), in which case nothing extra is allowed.
+func serviceSID() string {
+	svcOnce.Do(func() {
+		if sid, _, _, err := windows.LookupSID("", serviceAccount); err == nil {
+			svcSID = sid.String()
+		}
+	})
+	return svcSID
+}
+
 // RequireProtectedAncestry walks the directories above path and requires
-// each to be owned by a trusted principal with no untrusted write access,
-// stopping at (and requiring) an ancestor with an inheritance-protected
-// DACL. It returns an error if the walk reaches the volume root without
-// finding one.
-func RequireProtectedAncestry(path string) error {
-	self := currentSID()
+// each to be owned by a trusted principal with no untrusted write access and
+// not to be a reparse point, stopping at (and requiring) an ancestor with an
+// inheritance-protected DACL. It returns an error if the walk reaches the
+// volume root without finding one.
+//
+// allowSelfWrite lets the account Axiom runs as hold write access to those
+// directories. Only the audit log and job state directories need it; for
+// scripts, configuration and certificates it would let the service replace
+// what it is meant only to read.
+func RequireProtectedAncestry(path string, allowSelfWrite bool) error {
+	self := ""
+	if allowSelfWrite {
+		self = currentSID()
+	}
 	dir := filepath.Dir(path)
 	for {
-		ds, _, isDir, err := readFileSec(dir)
+		ds, isReparse, isDir, err := readSecurity(dir)
 		if err != nil {
 			return fmt.Errorf("checking directory %q: %w", dir, err)
 		}
 		if !isDir {
 			return fmt.Errorf("%q is not a directory", dir)
+		}
+		// The security descriptor read here is the link target's, but the
+		// walk continues with the link's own parent, so the target's real
+		// ancestry would never be checked.
+		if isReparse {
+			return fmt.Errorf("directory %q is a reparse point (symlink/junction); Axiom's directories must be real directories", dir)
 		}
 		if err := evaluateProtectedDir(ds, self); err != nil {
 			return fmt.Errorf("directory %q %w", dir, err)
@@ -196,8 +253,37 @@ func evaluateProtectedFile(fs fileSec, isReparse, isDir bool, base, requiredExt 
 	return nil
 }
 
+// readAccessMask is the set of rights that let a principal read a file's
+// contents.
+const readAccessMask uint32 = 0x00000001 | // FILE_READ_DATA
+	0x80000000 | // GENERIC_READ
+	0x10000000 // GENERIC_ALL
+
+// evaluatePrivateKeyReaders is the pure decision logic for who may read a
+// private key: the trusted principals, plus the given readers (the account
+// Axiom runs as and the Axiom service account); empty readers are ignored.
+func evaluatePrivateKeyReaders(fs fileSec, readers ...string) error {
+	allowed := func(sid string) bool {
+		for _, r := range readers {
+			if r != "" && r == sid {
+				return true
+			}
+		}
+		return false
+	}
+	for _, e := range fs.dacl {
+		if !e.allow || e.inheritOnly || isTrusted(e.sid) || allowed(e.sid) {
+			continue
+		}
+		if e.mask&readAccessMask != 0 {
+			return fmt.Errorf("grants read access to %s; a private key must be readable only by Administrators, SYSTEM and the Axiom service account", e.sid)
+		}
+	}
+	return nil
+}
+
 // evaluateProtectedDir is the pure decision logic for an ancestor directory.
-// Unlike a leaf file, the running Axiom account (self) is permitted to hold
+// When self is not empty, that account (the one Axiom runs as) may hold
 // write access — the audit-log directory legitimately needs it, mirroring
 // the unix check's allowance for a directory owned by the service account.
 func evaluateProtectedDir(ds fileSec, self string) error {
@@ -230,6 +316,10 @@ func fileAttributes(path string) (uint32, error) {
 	}
 	return windows.GetFileAttributes(p16)
 }
+
+// readSecurity is replaced in tests: a file owned by Administrators cannot
+// be created without elevation.
+var readSecurity = readFileSec
 
 func readFileSec(path string) (fs fileSec, isReparse, isDir bool, err error) {
 	attrs, err := fileAttributes(path)

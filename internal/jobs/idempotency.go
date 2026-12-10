@@ -64,7 +64,8 @@ func (s *idempotencyStore) purgeExpired(now time.Time) {
 }
 
 // hashParameters is order-independent and unambiguous: names and values are
-// NUL-separated, and NUL cannot appear in a validated parameter.
+// NUL-separated, and the API refuses a parameter value containing NUL
+// (parameter names cannot contain one either).
 func hashParameters(params map[string]string) [sha256.Size]byte {
 	names := make([]string, 0, len(params))
 	for name := range params {

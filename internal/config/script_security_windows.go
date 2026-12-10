@@ -17,20 +17,26 @@ func checkScriptSecurity(path string, _ bool) error {
 }
 
 // requireSecureParentDir walks the directories above target and requires
-// each to be trusted-owned with no untrusted write access, stopping at an
-// ancestor whose DACL has inheritance disabled (SE_DACL_PROTECTED). That
-// protected directory — normally %ProgramData%\Axiom, established by the
-// installer — is the trust boundary; the walk deliberately does not climb
-// to the volume root, because the default %ProgramData% ACL lets any user
-// create files and would always fail.
-func requireSecureParentDir(target string, _ bool) error {
-	return winsec.RequireProtectedAncestry(target)
+// each to be trusted-owned, not a reparse point, with no untrusted write
+// access, stopping at an ancestor whose DACL has inheritance disabled
+// (SE_DACL_PROTECTED). That protected directory — normally
+// %ProgramData%\Axiom, established by the installer — is the trust boundary;
+// the walk deliberately does not climb to the volume root, because the
+// default %ProgramData% ACL lets any user create files and would always fail.
+// allowServiceOwned admits write access for the service account itself, as
+// the unix check admits a service-owned directory: true for the audit log and
+// job state directories, the dev opt-in otherwise.
+func requireSecureParentDir(target string, allowServiceOwned bool) error {
+	return winsec.RequireProtectedAncestry(target, allowServiceOwned)
 }
 
-// requireTrustedFile is a no-op on Windows: certificate, key and config
-// protection is established by the installer's protected-DACL directory,
-// which requireSecureParentDir verifies.
-func requireTrustedFile(string, bool, bool) error { return nil }
+// requireTrustedFile applies to the files Axiom trusts at startup (config,
+// CA, server certificate, server key, CRL): not a reparse point, owned by a
+// trusted principal, writable by no one else (the service account included),
+// and for the private key readable by no one but them and the service.
+func requireTrustedFile(path string, privateKey, _ bool) error {
+	return winsec.ValidateTrustedFile(path, privateKey)
+}
 
 // rejectSymlink refuses a path whose final component is a reparse point
 // (symbolic link or directory junction), matching the unix behaviour: a

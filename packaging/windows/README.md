@@ -49,7 +49,8 @@ service.
 Then:
 
 1. Place your mTLS material in `%ProgramData%\Axiom\certs\` as `ca.crt`,
-   `server.crt`, `server.key`.
+   `server.crt`, `server.key`, and re-run `Install-Axiom.ps1` so they get the
+   protected owner and ACL (a moved file keeps its own, which Axiom refuses).
 2. Place your reviewed capability `.ps1` scripts in
    `%ProgramData%\Axiom\capabilities\` and re-run `Install-Axiom.ps1` (or
    `icacls`) so they inherit the protected ACL.

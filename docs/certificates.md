@@ -31,7 +31,9 @@ worker: nothing changes until you trigger a reload.
 
 A reload re-runs the full startup validation on the config file and the
 three certificate files, then swaps the new identities and certificates in
-as one step.
+as one step. On Windows that includes the owner and ACL of each file: a file
+moved into `certs\` keeps its own owner and ACL and is refused, so re-run
+`Install-Axiom.ps1` after placing new files and before the reload.
 
 - **It either applies completely or not at all.** Any error (unreadable or
   insecure file, invalid certificate, key that does not match) is logged as

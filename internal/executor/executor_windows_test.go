@@ -214,3 +214,11 @@ func TestRun_Windows_ParameterValueIsInertData(t *testing.T) {
 		t.Errorf("parameter value did not reach the script verbatim; got %q", res.Stdout)
 	}
 }
+
+// A process that cannot be opened is reported as running, so containment
+// fails closed (the child is killed) instead of leaving it uncontained.
+func TestProcessExited_UnopenableIsNotExited(t *testing.T) {
+	if processExited(0) {
+		t.Fatal("processExited on an unopenable pid = true, want false")
+	}
+}

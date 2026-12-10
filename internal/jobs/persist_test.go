@@ -32,6 +32,19 @@ func newStateManager(t *testing.T, dir, statePath string, maxHistory int, action
 	return m
 }
 
+// stopForRestart shuts the manager down before closing its state file, as
+// CloseState requires: a job turns terminal before its final state record is
+// written.
+func stopForRestart(t *testing.T, m *Manager) {
+	t.Helper()
+	if err := m.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.CloseState(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func stateActions(t *testing.T, dir string) map[string]*config.Action {
 	t.Helper()
 	ok := writeScript(t, dir, "ok.sh", "echo hello-output\nexit 0\n")
@@ -67,7 +80,7 @@ func TestState_FinishedJobsSurviveARestartWithStatusButNoOutput(t *testing.T) {
 	if first.Restored(okJob.ID) {
 		t.Fatal("a job this process ran must not be marked restored")
 	}
-	first.CloseState()
+	stopForRestart(t, first)
 
 	second := newStateManager(t, dir, statePath, 100, actions)
 	after, ok := second.Get(okJob.ID)
@@ -156,7 +169,7 @@ func TestState_IdempotencyKeySurvivesARestart(t *testing.T) {
 		t.Fatalf("first: id=%q replayed=%v err=%v", id, replayed, err)
 	}
 	waitForTerminal(t, first, id, 10*time.Second)
-	first.CloseState()
+	stopForRestart(t, first)
 
 	second := newStateManager(t, dir, statePath, 100, actions)
 	again, replayed, err := second.TriggerIdempotent(context.Background(), "ok", "ci", "deploy-9", nil)
@@ -184,7 +197,7 @@ func TestState_RestoredHistoryIsBounded(t *testing.T) {
 		}
 		waitForTerminal(t, first, job.ID, 10*time.Second)
 	}
-	first.CloseState()
+	stopForRestart(t, first)
 
 	second := newStateManager(t, dir, statePath, 3, actions)
 	if n := jobCount(second); n != 3 {

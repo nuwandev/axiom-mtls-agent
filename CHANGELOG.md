@@ -8,6 +8,38 @@ backward-compatible additions bump minor; fixes bump patch.
 
 ## [Unreleased]
 
+### Security
+- Windows: `config.yaml`, `ca_file`, `cert_file`, `key_file` and `crl_file` now
+  get the leaf checks `docs/windows-security.md` already described: no reparse
+  point, owned by Administrators/SYSTEM/TrustedInstaller, writable by no other
+  principal (the service account included). The server key must also be
+  readable by no one but those, the service account and the account Axiom
+  runs as. Their paths get the same character limits as script paths. Before,
+  only their directories were checked. **Upgrade note:** a file moved into
+  `certs\` (or a `config.yaml` replaced) after the installer last ran keeps
+  its own owner and ACL and can now stop the service from starting; re-run
+  `Install-Axiom.ps1` before upgrading, or the MSI upgrade does it.
+- Windows: the service account may hold write access on an ancestor directory
+  only for `audit.path` and `jobs.state_path` (or anywhere with
+  `allow_service_owned_files`), as on Linux. Before, it was
+  accepted above scripts, the config and certificates too. A junction or
+  symlink in an ancestor directory is now refused.
+- Linux: a symlinked ancestor directory is now judged together with the
+  directories above its real target, and a sticky ancestor directory must
+  still be owned by root (or the service account with
+  `allow_service_owned_files`). A directory that does not exist yet (such as
+  the audit directory before first run) is judged by the existing directories
+  above it, and a dangling symlink in the path is refused.
+- A parameter `pattern` with unbalanced groups (e.g. `a)|(.*`), which could
+  escape the whole-value anchoring, is now a configuration error.
+- An action or identity listed with no settings is a configuration error;
+  before, it crashed the agent at startup or on a reload.
+- A parameter value containing a NUL byte is refused with `400`.
+- Windows: if the child process cannot be opened for Job Object assignment, it
+  is killed and the job fails instead of being treated as already exited.
+- A job admitted just as shutdown began is recorded as interrupted instead of
+  running uncancelled.
+
 ### Validated
 - The Windows service path on Windows 11 Pro with the v2.3.0 code, installed
   with `Install-Axiom.ps1` (17 of 17 checks):

@@ -282,12 +282,14 @@ itself is a symlink (`rejectSymlink`, verified by
 `TestCheckScriptSecurity_RejectsSymlink`). A relative path or a path
 containing `.`/`..` segments is also rejected
 (`command != filepath.Clean(command)`); every ancestor *directory* in the
-path is separately walked and must be non-group/world-writable (except
-where the sticky bit legitimately protects it, e.g. system `/tmp` — not a
-location used for Axiom's own paths) — directory symlinks in that walk
-(e.g. RHEL's usr-merge `/bin -> /usr/bin`) are still followed to their real
-target for the ownership/permission judgment, only the *leaf* file/path
-itself may not be a symlink.
+path is separately walked and must be root-owned and non-group/world-writable
+(the sticky bit, e.g. system `/tmp`, excuses the write bits but not the
+owner check — not a location used for Axiom's own paths). Directory symlinks
+in that walk (e.g. RHEL's usr-merge `/bin -> /usr/bin`) are allowed, and the
+directories above the symlink's real target are walked as well, so a
+symlinked directory pointing under an untrusted user's directory is refused;
+only the *leaf* file/path itself may not be a symlink. On Windows an
+ancestor that is a reparse point is refused outright.
 
 **Finding from real-host validation, fixed, not just documented:** an
 earlier version of this control only checked file-level

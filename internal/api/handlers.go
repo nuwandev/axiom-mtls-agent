@@ -115,6 +115,12 @@ func (s *Server) handleTriggerAction(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "parameter value too large: "+name)
 			return
 		}
+		// A NUL can never reach the script (an environment entry ends at
+		// one), and the idempotency hash uses it as its separator.
+		if strings.IndexByte(value, 0) >= 0 {
+			writeError(w, http.StatusBadRequest, "parameter value contains a NUL byte: "+name)
+			return
+		}
 	}
 
 	key, ok := idempotencyKey(w, r)
