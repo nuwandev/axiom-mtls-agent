@@ -112,7 +112,7 @@ func validateLeaf(path, requiredExt string) error {
 	if err := checkPathCharset(path); err != nil {
 		return fmt.Errorf("%q: %w", path, err)
 	}
-	fs, isReparse, isDir, err := readFileSec(path)
+	fs, isReparse, isDir, err := readSecurity(path)
 	if err != nil {
 		return fmt.Errorf("%q: %w", path, err)
 	}
@@ -147,7 +147,7 @@ func ValidateTrustedFile(path string, privateKey bool) error {
 	if !privateKey {
 		return nil
 	}
-	fs, _, _, err := readFileSec(path)
+	fs, _, _, err := readSecurity(path)
 	if err != nil {
 		return fmt.Errorf("%q: %w", path, err)
 	}
@@ -195,7 +195,7 @@ func RequireProtectedAncestry(path string, allowSelfWrite bool) error {
 	}
 	dir := filepath.Dir(path)
 	for {
-		ds, isReparse, isDir, err := readFileSec(dir)
+		ds, isReparse, isDir, err := readSecurity(dir)
 		if err != nil {
 			return fmt.Errorf("checking directory %q: %w", dir, err)
 		}
@@ -316,6 +316,10 @@ func fileAttributes(path string) (uint32, error) {
 	}
 	return windows.GetFileAttributes(p16)
 }
+
+// readSecurity is replaced in tests: a file owned by Administrators cannot
+// be created without elevation.
+var readSecurity = readFileSec
 
 func readFileSec(path string) (fs fileSec, isReparse, isDir bool, err error) {
 	attrs, err := fileAttributes(path)

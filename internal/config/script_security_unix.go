@@ -150,17 +150,26 @@ func requireSecureParentDir(target string, allowServiceOwned bool) error {
 	if err := requireSecureAncestors(dir, target, expectedUID); err != nil {
 		return err
 	}
-	real, err := filepath.EvalSymlinks(dir)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil // see the missing-directory case in requireSecureAncestors
+	// Resolve the deepest directory that exists: when dir is not created
+	// yet, a symlink above it still decides where it will be created.
+	existing := dir
+	for {
+		real, err := filepath.EvalSymlinks(existing)
+		if err == nil {
+			if real == existing {
+				return nil
+			}
+			return requireSecureAncestors(real, target, expectedUID)
 		}
-		return fmt.Errorf("resolving directory %q: %w", dir, err)
+		if !os.IsNotExist(err) {
+			return fmt.Errorf("resolving directory %q: %w", existing, err)
+		}
+		parent := filepath.Dir(existing)
+		if parent == existing {
+			return nil
+		}
+		existing = parent
 	}
-	if real == dir {
-		return nil
-	}
-	return requireSecureAncestors(real, target, expectedUID)
 }
 
 // requireSecureAncestors checks dir and every directory above it, by name.
@@ -172,11 +181,19 @@ func requireSecureAncestors(dir, target string, expectedUID uint32) error {
 		if err != nil {
 			if os.IsNotExist(err) {
 				// The directory may not exist yet (e.g. the audit log
-				// directory, created by the installer/first run) — nothing
-				// to enforce until it exists; the audit package's own open
-				// call will fail closed if it's genuinely missing at
-				// startup.
-				break
+				// directory, created by the installer/first run). Whoever
+				// can create it is decided by the directories above, so
+				// keep walking. A dangling symlink is refused: its target
+				// could be created anywhere.
+				if _, lerr := os.Lstat(dir); lerr == nil {
+					return fmt.Errorf("directory %q is a symlink to a missing target; it could be created in an untrusted location", dir)
+				}
+				parent := filepath.Dir(dir)
+				if parent == dir {
+					break
+				}
+				dir = parent
+				continue
 			}
 			return fmt.Errorf("checking directory %q: %w", dir, err)
 		}

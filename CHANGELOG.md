@@ -27,7 +27,9 @@ backward-compatible additions bump minor; fixes bump patch.
 - Linux: a symlinked ancestor directory is now judged together with the
   directories above its real target, and a sticky ancestor directory must
   still be owned by root (or the service account with
-  `allow_service_owned_files`).
+  `allow_service_owned_files`). A directory that does not exist yet (such as
+  the audit directory before first run) is judged by the existing directories
+  above it, and a dangling symlink in the path is refused.
 - A parameter `pattern` with unbalanced groups (e.g. `a)|(.*`), which could
   escape the whole-value anchoring, is now a configuration error.
 - An action or identity listed with no settings is a configuration error;

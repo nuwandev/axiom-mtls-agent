@@ -96,3 +96,35 @@ func TestRequireSecureParentDir_StickyDirectoryStillNeedsATrustedOwner(t *testin
 		t.Fatalf("with the development opt-in: %v", err)
 	}
 }
+
+// A directory that does not exist yet is judged by the directories above it,
+// including the real ones behind a symlink: whoever can write there decides
+// what gets created.
+func TestRequireSecureParentDir_MissingDirectoryIsJudgedByItsAncestors(t *testing.T) {
+	base := t.TempDir()
+	secure := mkdirMode(t, filepath.Join(base, "secure"), 0o755)
+	open := mkdirMode(t, filepath.Join(base, "open"), 0o777)
+
+	if err := requireSecureParentDir(filepath.Join(open, "logs", "audit.log"), true); err == nil || !strings.Contains(err.Error(), open) {
+		t.Fatalf("missing directory under an open one = %v, want an error naming %s", err, open)
+	}
+
+	if err := os.Symlink(filepath.Join(open, "logs"), filepath.Join(secure, "logs")); err != nil {
+		t.Fatal(err)
+	}
+	if err := requireSecureParentDir(filepath.Join(secure, "logs", "audit.log"), true); err == nil {
+		t.Fatal("a dangling symlink in the path was accepted")
+	}
+
+	real := mkdirMode(t, filepath.Join(open, "real"), 0o755)
+	if err := os.Symlink(real, filepath.Join(secure, "data")); err != nil {
+		t.Fatal(err)
+	}
+	if err := requireSecureParentDir(filepath.Join(secure, "data", "sub", "jobs.state"), true); err == nil || !strings.Contains(err.Error(), open) {
+		t.Fatalf("missing directory behind a symlink = %v, want an error naming %s", err, open)
+	}
+
+	if err := requireSecureParentDir(filepath.Join(secure, "missing", "audit.log"), true); err != nil {
+		t.Fatalf("missing directory under trusted ones: %v", err)
+	}
+}

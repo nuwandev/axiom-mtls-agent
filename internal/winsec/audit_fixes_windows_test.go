@@ -86,3 +86,68 @@ func TestValidateTrustedFile_RejectsUserOwnedFile(t *testing.T) {
 		}
 	}
 }
+
+// fakeSecurity serves security descriptors by path in place of the file
+// system, so trusted-owner layouts can be tested without elevation.
+func fakeSecurity(t *testing.T, descs map[string]fileSec) {
+	t.Helper()
+	orig := readSecurity
+	t.Cleanup(func() { readSecurity = orig })
+	readSecurity = func(path string) (fileSec, bool, bool, error) {
+		fs, ok := descs[path]
+		if !ok {
+			return fileSec{}, false, false, os.ErrNotExist
+		}
+		return fs, false, filepath.Ext(path) == "", nil // extensionless paths are directories here
+	}
+}
+
+func adminDir(extra ...aclEntry) fileSec {
+	return fileSec{owner: sidAdministrators, protected: true, dacl: append([]aclEntry{
+		allow(sidAdministrators, maskAll), allow(sidLocalSystem, maskAll),
+	}, extra...)}
+}
+
+// Only callers that ask for it (the audit and state paths) accept write
+// access for the account Axiom runs as on the directories above.
+func TestRequireProtectedAncestry_SelfWriteOnlyWhenAsked(t *testing.T) {
+	fakeSecurity(t, map[string]fileSec{
+		`C:\Axiom`: adminDir(allow(currentSID(), maskModify)),
+	})
+	target := `C:\Axiom\audit.log`
+	if err := RequireProtectedAncestry(target, false); err == nil {
+		t.Error("self-writable ancestor accepted without the opt-in")
+	}
+	if err := RequireProtectedAncestry(target, true); err != nil {
+		t.Errorf("self-writable ancestor refused with the opt-in: %v", err)
+	}
+}
+
+// A private key passes the leaf checks and is then refused if anyone but the
+// trusted principals, the service account and the account Axiom runs as can
+// read it; other trusted files are not held to the reader rule.
+func TestValidateTrustedFile_PrivateKeyReaders(t *testing.T) {
+	keyFile := func(extra ...aclEntry) fileSec {
+		fs := adminDir(extra...)
+		fs.protected = false
+		return fs
+	}
+	for _, tc := range []struct {
+		name    string
+		fs      fileSec
+		wantErr bool
+	}{
+		{"trusted readers only", keyFile(allow(currentSID(), maskRead)), false},
+		{"Users can read", keyFile(allow(sidUsers, maskRead)), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fakeSecurity(t, map[string]fileSec{`C:\Axiom\server.key`: tc.fs})
+			if err := ValidateTrustedFile(`C:\Axiom\server.key`, true); (err != nil) != tc.wantErr {
+				t.Fatalf("err = %v, wantErr %v", err, tc.wantErr)
+			}
+			if err := ValidateTrustedFile(`C:\Axiom\server.key`, false); err != nil {
+				t.Fatalf("non-key file held to the reader rule: %v", err)
+			}
+		})
+	}
+}
