@@ -42,11 +42,11 @@ depends on a client behaving well.
 **How this is checked.** Unit and integration tests cover each rule above,
 including negative cases (no certificate, untrusted CA, expired or
 wrong-usage certificate, cross-identity job reads, injection-style
-parameters, oversized requests, audit failure). Releases are also run on
-real hosts: Rocky Linux 9.8 with SELinux enforcing (no denials) and
-Windows 11 Pro, covering install, upgrade from v1.2.1, rollback and clean
-stop. See [`docs/development.md`](docs/development.md) for how the test
-layers are split.
+parameters, oversized requests, audit failure). Real-host runs are not
+repeated for every release; each is recorded with the version it covered
+under [Supported platforms](#supported-platforms). See
+[`docs/development.md`](docs/development.md) for how the test layers are
+split.
 
 **Operating notes.** Callers authenticate with certificates from your own
 CA, so short-lived, per-pipeline certificates (and removing an identity from
@@ -350,7 +350,7 @@ table separates **what this implementation supports architecturally** from
 |---|---|---|
 | RHEL-family Linux (RHEL, Rocky, Alma, CentOS Stream), systemd-managed | Yes: static binary, no distro-specific dependency beyond `systemd` | **Rocky Linux 9.8, SELinux enforcing**, v2.0.1: RPM install, upgrade from and rollback to v1.2.1, mTLS, job execution, concurrency limit, clean stop, uninstall (no SELinux denials; the service runs as `unconfined_service_t`, so containment comes from the systemd sandbox, not SELinux). Earlier releases were validated end to end on Rocky Linux 9 (see `docs/THREAT-MODEL.md`) |
 | Other systemd-based Linux (Ubuntu, Debian and derivatives) | Yes: same static binary and unit file layout; no RHEL-specific code path exists | Exercised on Debian 13 under systemd (v2.0.x RPM), and on Ubuntu 24.04 (WSL2) with `scripts/install.sh` and the shipped unit: start, `systemctl reload`, `Restart=on-failure` after `SIGKILL` with job state restored. Not part of the validated matrix. On Ubuntu `/var/log` is group-writable (`root:syslog 0775`), so the default `audit.path` is refused; set it to `/var/lib/axiom/audit.log` (see `docs/INSTALL.md`) |
-| Windows Server 2016 / 2019 / 2022 / 2025 | Yes — service account model (`NT SERVICE\*` virtual accounts), Job Objects, and `icacls`/`takeown.exe` are all available since Windows Server 2008 R2, well below this project's Go-toolchain floor of Windows Server 2016/Windows 10 (Go 1.21+ does not run on anything older); capability scripts always run under the Windows PowerShell 5.1 that ships by default on every supported release, independent of whether PowerShell 7 is also installed | **Windows Server 2022**, full end-to-end real-host pass (install → ACLs → service start → mTLS → SCM recovery → bad-config diagnostics → least-privilege → uninstall; see [`docs/WINDOWS-SERVER-2022-VALIDATION.md`](docs/WINDOWS-SERVER-2022-VALIDATION.md)) |
+| Windows Server 2016 / 2019 / 2022 / 2025 | Yes — service account model (`NT SERVICE\*` virtual accounts), Job Objects, and `icacls`/`takeown.exe` are all available since Windows Server 2008 R2, well below this project's Go-toolchain floor of Windows Server 2016/Windows 10 (Go 1.21+ does not run on anything older); capability scripts always run under the Windows PowerShell 5.1 that ships by default on every supported release, independent of whether PowerShell 7 is also installed | **Windows Server 2022**, v1.2.0 development code: full end-to-end real-host pass (install → ACLs → service start → mTLS → SCM recovery → bad-config diagnostics → least-privilege → uninstall; see [`docs/WINDOWS-SERVER-2022-VALIDATION.md`](docs/WINDOWS-SERVER-2022-VALIDATION.md)) |
 | Windows 10 / 11 Pro (any edition with Services + PowerShell) | Yes: nothing depends on the "Server" edition | **Windows 11 Pro**, v2.0.1 MSI: service install and ACLs, mTLS, job execution, upgrade from the v1.2.1 MSI, rollback, clean stop. v2.3.0 code, installed with `Install-Axiom.ps1`: `sc.exe control axiom paramchange` reload (identity added with the same process and a running job kept; a restart-only change refused), crash recovery by the service manager with `jobs.state_path` restoring job state, and reload events 105/106 in the Application log. Windows 10/11's default PowerShell execution policy is handled by invoking each capability script with `-ExecutionPolicy Bypass` for that one fixed, ACL-protected invocation; the host policy is never changed (see [`docs/windows-security.md`](docs/windows-security.md)) |
 | Windows 7 / 8.1 / Server 2008 R2 / 2012 / 2012 R2 | **No** — the Go toolchain this project builds with (1.27) does not support running on these at all (Go dropped them in 1.21), independent of anything Axiom-specific | N/A |
 
@@ -370,7 +370,7 @@ migration steps in [`CHANGELOG.md`](CHANGELOG.md) and
 config starts unchanged under 2.x when it meets those requirements.
 
 See [Releases](https://github.com/nuwandev/axiom-mtls-agent/releases) for what has
-shipped. Windows Server 2022 and Windows 11 Pro real-host validation:
+shipped. The v1.2.0 Windows Server 2022 and Windows 11 Pro validation record:
 [`docs/WINDOWS-SERVER-2022-VALIDATION.md`](docs/WINDOWS-SERVER-2022-VALIDATION.md).
 
 **Scope notes:**

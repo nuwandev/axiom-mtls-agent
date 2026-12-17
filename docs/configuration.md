@@ -61,6 +61,14 @@ the default) requires a client certificate that chain-verifies against
 AEAD suites on a 1.2 handshake (TLS 1.3 uses the standard library's fixed
 strong suite set).
 
+**Service-owned files.** `security.allow_service_owned_files` (default `false`)
+is for development and tests only: it lets the account Axiom runs as modify
+files that Axiom otherwise requires it only to read, so a compromised action
+could rewrite them. On Linux, action scripts, the config, the certificates, the
+key, the CRL and their directories may then be owned by that account instead of
+root. On Windows it only allows the service account write access on the
+directories above those files; the files themselves are still checked as usual.
+
 **Revocation list.** `security.mtls.crl_file` is optional. When set, a client
 whose certificate chain contains a listed certificate is refused with `401`
 and an audit `rejected` record, on every request, so a revocation also applies

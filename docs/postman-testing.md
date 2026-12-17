@@ -15,8 +15,9 @@ in yourself.
 ## 1. Import the collection
 
 Postman → **Import** → select `postman/Axiom.postman_collection.json` (or
-drag it into the Postman window). It appears as **"Axiom v1.0.0 API"** in
-your sidebar, with three folders: Health, Actions, and Negative Tests.
+drag it into the Postman window). It appears as **"Axiom API"** in your
+sidebar, with three folders: Health, Actions, and Negative Tests (security
+model).
 
 ## 2. Configure `{{base_url}}`
 
