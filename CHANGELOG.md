@@ -8,6 +8,12 @@ backward-compatible additions bump minor; fixes bump patch.
 
 ## [Unreleased]
 
+## [2.3.1] — 2026-12-17
+
+Patch release: security hardening and fixes, no new settings. The stricter file
+and configuration checks can refuse a start that v2.3.0 accepted, so read the
+Windows upgrade note under Security before upgrading a Windows host.
+
 ### Security
 - Windows: `config.yaml`, `ca_file`, `cert_file`, `key_file` and `crl_file` now
   get the leaf checks `docs/windows-security.md` already described: no reparse
