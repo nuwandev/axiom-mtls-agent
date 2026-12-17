@@ -15,6 +15,10 @@ and configuration checks can refuse a start that v2.3.0 accepted, so read the
 Windows upgrade note under Security before upgrading a Windows host.
 
 ### Security
+- Built with Go 1.27.5 (was 1.27.4), which fixes GO-2026-7052 (`net/http`
+  HTTP/2) and GO-2026-7038 (`encoding/json`) in the standard library;
+  `govulncheck` reports both as reachable from Axiom on 1.27.4. Building from
+  source needs Go 1.27.5 or newer.
 - Windows: `config.yaml`, `ca_file`, `cert_file`, `key_file` and `crl_file` now
   get the leaf checks `docs/windows-security.md` already described: no reparse
   point, owned by Administrators/SYSTEM/TrustedInstaller, writable by no other

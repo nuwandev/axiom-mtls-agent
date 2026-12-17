@@ -322,7 +322,7 @@ command, by design.
 
 ## Development / testing
 
-Requires Go 1.27.4+. Linux (or other unix) is the primary development host;
+Requires Go 1.27.5+. Linux (or other unix) is the primary development host;
 the tree also builds and tests for `GOOS=windows` (see
 [`docs/development.md`](docs/development.md#windows)).
 
