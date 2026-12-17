@@ -18,10 +18,13 @@ release, not a random fork), not just copy-pasted from an issue or chat.
 
 ## Verify the checksums file itself (covers every release asset)
 
+Set `VERSION` to the release you downloaded, without the leading `v`:
+
 ```bash
-curl -LO https://github.com/nuwandev/axiom-mtls-agent/releases/download/v2.0.1/SHA256SUMS
-curl -LO https://github.com/nuwandev/axiom-mtls-agent/releases/download/v2.0.1/SHA256SUMS.asc
-curl -LO https://raw.githubusercontent.com/nuwandev/axiom-mtls-agent/v2.0.1/packaging/rpm/axiom-signing-public.asc
+VERSION=X.Y.Z
+curl -LO "https://github.com/nuwandev/axiom-mtls-agent/releases/download/v${VERSION}/SHA256SUMS"
+curl -LO "https://github.com/nuwandev/axiom-mtls-agent/releases/download/v${VERSION}/SHA256SUMS.asc"
+curl -LO "https://raw.githubusercontent.com/nuwandev/axiom-mtls-agent/v${VERSION}/packaging/rpm/axiom-signing-public.asc"
 
 gpg --import axiom-signing-public.asc
 gpg --verify SHA256SUMS.asc SHA256SUMS   # expect "Good signature from ... <theekshanabro40@gmail.com>"
@@ -36,30 +39,26 @@ not what this project published — do not run it; open an issue instead.
 
 ```bash
 sudo rpm --import axiom-signing-public.asc
-rpm -K axiom-2.0.1-1.x86_64.rpm   # expect "digests signatures OK"
+rpm -K "axiom-${VERSION}-1.x86_64.rpm"   # expect "digests signatures OK"
 ```
 
 ## Verify build provenance (optional)
 
 Releases from v2.0.1 carry a SLSA build-provenance attestation recorded by
-GitHub Actions. With the GitHub CLI:
+GitHub Actions. With the GitHub CLI, for v2.1.0 and later:
 
 ```bash
-gh attestation verify axiom-v2.0.1-linux-amd64 -R nuwandev/axiom
+gh attestation verify "axiom-v${VERSION}-linux-amd64" -R nuwandev/axiom-mtls-agent
 ```
 
 It confirms the file was produced by this repository's `release.yml`
 workflow from the release tag.
 
-The repository was later renamed to `nuwandev/axiom-mtls-agent`. Releases
-built before the rename were attested under the previous name, so they verify
-with `-R nuwandev/axiom` as shown (checked with v2.0.2), and `-R
-nuwandev/axiom-mtls-agent` fails for them. Releases from v2.1.0 on were built
-after the rename and verify the other way round (checked with v2.1.0):
-
-```bash
-gh attestation verify axiom-v2.1.0-linux-amd64 -R nuwandev/axiom-mtls-agent
-```
+The repository was renamed from `nuwandev/axiom` to
+`nuwandev/axiom-mtls-agent` before v2.1.0. Releases built before the rename
+were attested under the previous name, so they verify only with
+`-R nuwandev/axiom` (checked with v2.0.2). The command above was checked with
+v2.1.0.
 
 ## Software bill of materials (SBOM)
 

@@ -19,7 +19,7 @@ be declined.
 
 ## Development
 
-Requires Go 1.27.4+. Linux (or other unix) is the primary development host;
+Requires Go 1.27.5+. Linux (or other unix) is the primary development host;
 the tree also builds and tests for `GOOS=windows`. Platform-specific code
 lives behind `//go:build unix` / `//go:build windows` files — keep shared
 logic out of them. See [`docs/development.md`](docs/development.md).

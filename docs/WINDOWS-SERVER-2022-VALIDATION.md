@@ -1,5 +1,11 @@
 # Axiom -- Windows Server 2022 Production Validation
 
+> **Historical record, v1.2.0.** The results and the decision below apply to
+> the code that became v1.2.0, including its Go version and file checks. This
+> pass has not been repeated for later releases. The README's
+> [Supported platforms](../README.md#supported-platforms) table lists what has
+> been run since.
+
 Validation pass performed against the working tree of branch
 `nuwan/windows-server-architecture-ade642` (base commit `e3efc7e`, uncommitted).
 Purpose: decide whether the Windows implementation is ready for production
