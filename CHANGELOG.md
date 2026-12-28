@@ -8,6 +8,35 @@ backward-compatible additions bump minor; fixes bump patch.
 
 ## [Unreleased]
 
+## [2.5.0] — 2026-12-28
+
+Minor release. The new settings are optional and off by default, and an unchanged
+configuration behaves as before.
+
+### Added
+- **Audit log rotation.** Optional `audit.max_bytes` (default 0 = off) and
+  `audit.max_files` (default 10) make Axiom rotate the local audit file itself, on
+  Linux and Windows, without losing or splitting a record. The oldest file beyond
+  `max_files` is deleted. Without rotation the file grows until the disk is full,
+  and then no action can run. Restart-only.
+- **Jenkins shared library** (`integrations/jenkins`, `axiomRun`): triggers an
+  action, waits for it, prints its output on failure and fails the build. Retries
+  send one idempotency key. CI runs it in a real Jenkins controller. See
+  `docs/jenkins-integration.md`.
+- `docs/ssh-comparison.md`: when an SSH forced command is enough and when it is not.
+- Fuzz tests for the configuration, parameter patterns and the job state file.
+
+### Changed
+- `golang.org/x/sys` 0.51.0 (was 0.50.0).
+- CI also runs weekly, so `govulncheck` reports a new vulnerability in unchanged
+  code.
+
+### Fixed
+- After a crash or a full disk left half a record at the end of the audit file, the
+  next record was written on the same line, which made it unreadable as JSON. It now
+  starts on its own line.
+- The systemd unit's `Documentation=` pointed to a placeholder address.
+
 ## [2.4.0] — 2026-12-28
 
 Minor release: reliability fixes, no new settings and no configuration changes.

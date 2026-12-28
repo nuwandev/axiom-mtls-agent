@@ -11,7 +11,7 @@ title: Architecture presentation
 <p class="ax-lede">Axiom lets a trusted CI system trigger predefined actions on a server over mutual TLS, without giving it SSH. This presentation places the agent in an illustrative banking estate, then opens it up and follows one request through the Go implementation.</p>
 
 <div class="ax-facts">
-<div><p class="k">Release described</p><p class="v">v2.4.0, source at the release tag</p></div>
+<div><p class="k">Release described</p><p class="v">v2.5.0, source at the release tag</p></div>
 <div><p class="k">Platforms</p><p class="v">Linux (systemd), Windows (service)</p></div>
 <div><p class="k">API surface</p><p class="v">Four HTTP routes</p></div>
 <div><p class="k">Outbound connections</p><p class="v">None made by Axiom</p></div>
@@ -423,7 +423,7 @@ Each of these was a stated limitation before v2.2.0. Settings marked opt-in are 
 <div><b>Restrict what a script does</b><span>Scripts may use the network and any resource the service account can reach. Axiom controls how a script is invoked, not its behaviour.<em>packaging/axiom.service, RestrictAddressFamilies</em></span></div>
 <div><b>Make Windows event-log entries tamper-proof</b><span>Entries carry no sender attribute a script cannot also set. Reconcile forwarded events with the local file.<em>internal/audit/eventlog_windows.go</em></span></div>
 <div><b>Sign Windows binaries</b><span>The exe and MSI are not Authenticode-signed. Checksums and the Linux RPMs are GPG-signed, and releases carry build provenance and an SBOM.<em>README.md known gaps, SECURITY.md, docs/verifying-downloads.md</em></span></div>
-<div><b>Claim validation it has not had</b><span>Not yet run: the event-log sink on Windows Server, the Docker and Kubernetes success path, and third-party EDR. Ubuntu and Debian work but are outside the validated matrix; on Ubuntu, move <code>audit.path</code> off the group-writable <code>/var/log</code>.<em>README.md, supported platforms</em></span></div>
+<div><b>Claim validation it has not had</b><span>Not yet run: the event-log sink on Windows Server, Docker and Kubernetes actions, and third-party EDR. Ubuntu and Debian work but are outside the validated matrix; on Ubuntu, move <code>audit.path</code> off the group-writable <code>/var/log</code>.<em>README.md, supported platforms</em></span></div>
 </div>
 
 Each of these is a stated boundary, not a hidden one, and each can be compensated for in the surrounding infrastructure: short-lived certificates and a published CRL, network segmentation, a central log collector, narrow allowlists and reviewed, idempotent scripts.

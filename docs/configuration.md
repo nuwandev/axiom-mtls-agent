@@ -224,7 +224,24 @@ audit:
   path: /var/log/axiom/audit.log   # optional, this is the default
   syslog: true                     # optional, default false; Linux and Windows
   max_rejections_per_minute: 0     # optional, default 0 = no cap (0-10000)
+  max_bytes: 0                     # optional, default 0 = never rotate
+  max_files: 10                    # old files to keep; only with max_bytes
 ```
+
+**Rotation.** The local file grows without limit by default, and an action does
+not run when its record cannot be written, so a full disk stops every action.
+Set `audit.max_bytes` (1048576 to 1099511627776) to have Axiom rotate the file:
+before a record would take it past that size, `audit.log` becomes `audit.log.1`,
+`audit.log.1` becomes `audit.log.2`, and so on. `audit.max_files` (1-1000, default
+10) is how many old files are kept; **the oldest beyond that is deleted**, so forward
+records to a collector if you must keep them longer. The most disk it uses is
+about `max_bytes x (max_files + 1)`. For example `max_bytes: 104857600` with the
+default count stays near 1.1 GB. Rotation never splits or loses a record. Do not
+also rotate the file with an outside tool: one that copies and truncates it can
+lose records, and one that renames it leaves Axiom writing to the renamed file. If
+rotation fails, the record is written to the current file, the failure is logged
+(`audit log rotation failed`) and it is tried again at the next record. Both
+settings are restart-only.
 
 **Rejection record cap.** Every rejected request (`401` unauthenticated,
 `403` not allowlisted) writes and syncs an audit record, so a peer that keeps

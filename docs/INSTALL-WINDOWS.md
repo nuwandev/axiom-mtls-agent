@@ -293,9 +293,10 @@ Get-Content "$env:ProgramData\Axiom\logs\audit.log" -Tail 50 -Wait   # live audi
 A clean start logs a single structured line noting the listen address to
 `axiom.log`. Any configuration or security problem instead exits
 immediately with a specific error in the Application event log — check
-that first for anything that fails to come up. Axiom does not rotate
-`axiom.log` or `audit.log` itself; configure rotation with your normal
-tooling if you need it.
+that first for anything that fails to come up. Axiom rotates `audit.log`
+itself if you set `audit.max_bytes` (see
+[`configuration.md`](configuration.md#audit-log)). It does not rotate
+`axiom.log`; configure that with your normal tooling if you need it.
 
 **Job history does not survive a restart unless you opt in.** By default
 `GET /v1/jobs/{id}` and `GET /v1/jobs/{id}/logs` are backed by in-memory

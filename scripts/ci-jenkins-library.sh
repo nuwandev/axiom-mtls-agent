@@ -11,6 +11,16 @@ JENKINS_IMAGE="${JENKINS_IMAGE:-jenkins/jenkins:lts-jdk21}"
 PLUGINS="workflow-job workflow-cps workflow-basic-steps workflow-durable-task-step pipeline-groovy-lib credentials-binding plain-credentials git"
 PORT=18443
 
+# Prints a failure, and on GitHub Actions also shows it on the run's page.
+fail() { # title, file with details
+  echo "FAIL: $1"
+  cat "$2"
+  if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
+    printf '::error title=%s::%s\n' "$1" "$(tail -c 6000 "$2" | sed -e 's/%/%25/g' -e 's/\r//g' | awk '{printf "%s%%0A", $0}')"
+  fi
+  exit 1
+}
+
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 work="$(mktemp -d)"
 agent_pid=""
@@ -96,12 +106,10 @@ docker run --name axiom-ci-jenkins --network host \
   ' > "$work/jenkins.log" 2>&1 || true
 
 if [[ ! -f "$work/jenkins/out/result" ]]; then
-  echo "FAIL: Jenkins did not finish the builds"
-  tail -80 "$work/jenkins.log"
-  exit 1
+  fail "Jenkins did not finish the builds" "$work/jenkins.log"
 fi
+tail -1 "$work/jenkins/out/result" | grep -qx "ALL PASSED" || fail "Jenkins library" "$work/jenkins/out/result"
 cat "$work/jenkins/out/result"
-tail -1 "$work/jenkins/out/result" | grep -qx "ALL PASSED" || exit 1
 runs="$(wc -l < "$work/agent/runs")"
 if [[ "$runs" != 2 ]]; then
   echo "FAIL: the counted action ran $runs times, want 2 (two calls with one key, then one without)"

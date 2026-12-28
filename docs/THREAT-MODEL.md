@@ -540,6 +540,9 @@ configure.
   per identity, with all unauthenticated peers sharing one count; past it the
   request is still refused and counted, and one summary record per minute
   gives the count. The individual records of counted requests are not kept.
+- **Audit file size:** `audit.max_bytes` (off by default) rotates the local file
+  and keeps `audit.max_files` old ones. Without it the file grows until the disk
+  is full, and then no action runs.
 - **Not bounded by Axiom:** the rate of new connections and TLS handshakes
   from anyone who can reach the port, requests other than triggers (including
   rejected requests, unless the rejection cap is set), CPU, process count or
