@@ -90,7 +90,8 @@ func hashParameters(params map[string]string) [sha256.Size]byte {
 // A replay is not charged to the rate limit or the job cap, since it does no
 // work. Only a request that actually started a job is remembered: a refusal
 // (busy, rate limited, invalid parameter, audit failure) can be retried with
-// the same key.
+// the same key. With jobs.state_path set, the key is saved before the action
+// runs, and the request is refused if it cannot be.
 func (m *Manager) TriggerIdempotent(ctx context.Context, actionName, identity, key string, params map[string]string) (jobID string, replayed bool, err error) {
 	s := m.idem
 	s.mu.Lock()
@@ -116,13 +117,15 @@ func (m *Manager) TriggerIdempotent(ctx context.Context, actionName, identity, k
 		}
 	}
 
-	job, err := m.Trigger(ctx, actionName, identity, params)
+	entry := idempotencyEntry{paramsHash: hash, expires: now.Add(s.window)}
+	job, err := m.trigger(ctx, actionName, identity, params, func(jobID string) error {
+		entry.jobID = jobID
+		return m.persistKey(k, entry)
+	})
 	if err != nil {
 		return "", false, err
 	}
-	entry := idempotencyEntry{paramsHash: hash, jobID: job.ID, expires: now.Add(s.window)}
 	s.entries[k] = entry
-	m.persistKey(k, entry)
 	return job.ID, false, nil
 }
 

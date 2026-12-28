@@ -244,8 +244,9 @@ Rules to design the pipeline around:
   from `A-Z a-z 0-9 . _ : -`; anything else is a `400`.
 - A key belongs to your identity and one action. Reusing it with different
   `parameters` is a `422`, never a silent return of the old job.
-- A request that is refused (`409` busy, `429`, `400` invalid parameter) does
-  not use up the key; retry it with the same key.
+- A request that is refused (`409` busy, `429`, `400` invalid parameter, `500`
+  because the audit record or the key could not be written) does not use up the
+  key; retry it with the same key.
 - A replay is not charged to your trigger rate limit or the job cap.
 - Keys are remembered for `jobs.idempotency_window` (default 10 minutes). By
   default they are in memory only, so after an Axiom restart the same key starts

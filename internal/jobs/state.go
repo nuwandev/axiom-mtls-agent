@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"sort"
@@ -72,6 +73,8 @@ type stateStore struct {
 	mu         sync.Mutex
 	path       string
 	file       *os.File
+	size       int64 // bytes of complete, acknowledged records in the file
+	torn       bool  // a failed append may have left bytes past size
 	lines      int
 	compactAt  int
 	maxHistory int
@@ -82,6 +85,10 @@ type stateStore struct {
 // it is rewritten. Each job writes up to three lines, so this allows roughly
 // three times maxHistory further jobs between compactions.
 const compactionFactor = 10
+
+// errCompactionFailed means the record passed to append is saved, but the file
+// could not be compacted afterwards. The next append tries again.
+var errCompactionFailed = errors.New("job state record saved, but compacting the file failed")
 
 // openStateStore reads the existing file, if any, and returns the records that
 // are still relevant. The caller decides what to do with them and then calls
@@ -238,6 +245,7 @@ func (s *stateStore) replaceLocked(recs []stateRecord) error {
 		return fmt.Errorf("creating job state temp file: %w", err)
 	}
 	w := bufio.NewWriter(f)
+	var size int64
 	for _, r := range recs {
 		line, err := json.Marshal(r)
 		if err != nil {
@@ -246,6 +254,7 @@ func (s *stateStore) replaceLocked(recs []stateRecord) error {
 		}
 		w.Write(line)
 		w.WriteByte('\n')
+		size += int64(len(line)) + 1
 	}
 	if err := w.Flush(); err != nil {
 		f.Close()
@@ -261,18 +270,20 @@ func (s *stateStore) replaceLocked(recs []stateRecord) error {
 	if err := os.Rename(tmp, s.path); err != nil {
 		return fmt.Errorf("replacing job state file: %w", err)
 	}
+	s.size, s.lines, s.torn = size, len(recs), false
 
 	s.file, err = os.OpenFile(s.path, os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return fmt.Errorf("opening job state file for append: %w", err)
 	}
-	s.lines = len(recs)
 	return nil
 }
 
 // append writes one record and syncs it before returning, so a record that was
-// acknowledged survives a crash. When the log has grown past compactAt it is
-// compacted in place.
+// acknowledged survives a crash. A record whose write failed is removed again,
+// so the next one starts on its own line and a restart never finds a record the
+// caller was told is not there. When the log has grown past compactAt it is
+// compacted in place; if only that fails, the error is errCompactionFailed.
 func (s *stateStore) append(r stateRecord) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -281,17 +292,58 @@ func (s *stateStore) append(r stateRecord) error {
 	if err != nil {
 		return fmt.Errorf("encoding job state record: %w", err)
 	}
-	if _, err := s.file.Write(append(line, '\n')); err != nil {
-		return fmt.Errorf("writing job state record: %w", err)
+	line = append(line, '\n')
+	if s.torn {
+		if err := s.dropUnacknowledgedLocked(); err != nil {
+			return err
+		}
 	}
-	if err := s.file.Sync(); err != nil {
-		return fmt.Errorf("syncing job state record: %w", err)
+	if err := s.writeSyncedLocked(line); err != nil {
+		s.torn = true
+		return errors.Join(err, s.dropUnacknowledgedLocked())
 	}
+	s.size += int64(len(line))
 	s.lines++
 
 	if s.lines < s.compactAt {
 		return nil
 	}
+	if err := s.compactLocked(); err != nil {
+		return fmt.Errorf("%w: %w", errCompactionFailed, err)
+	}
+	return nil
+}
+
+func (s *stateStore) writeSyncedLocked(line []byte) error {
+	if _, err := s.file.Write(line); err != nil {
+		return fmt.Errorf("writing job state record: %w", err)
+	}
+	if err := s.file.Sync(); err != nil {
+		return fmt.Errorf("syncing job state record: %w", err)
+	}
+	return nil
+}
+
+// dropUnacknowledgedLocked cuts the file back to its last acknowledged record
+// after a failed append. If that fails too, torn stays set and nothing more is
+// appended until it succeeds. It truncates by path because an append-only
+// handle may not truncate on Windows.
+func (s *stateStore) dropUnacknowledgedLocked() error {
+	info, err := os.Stat(s.path)
+	if err != nil {
+		return fmt.Errorf("removing a partly written job state record: %w", err)
+	}
+	// Truncating a shorter file would pad it with NUL bytes.
+	if info.Size() > s.size {
+		if err := os.Truncate(s.path, s.size); err != nil {
+			return fmt.Errorf("removing a partly written job state record: %w", err)
+		}
+	}
+	s.torn = false
+	return nil
+}
+
+func (s *stateStore) compactLocked() error {
 	recs, err := readStateFile(s.path)
 	if err != nil {
 		return err
