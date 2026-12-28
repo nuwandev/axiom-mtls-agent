@@ -9,3 +9,9 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    groups:
+      # init and analyze refuse to run together at different versions, so
+      # updating them in separate pull requests fails both.
+      codeql:
+        patterns:
+          - "github/codeql-action/*"

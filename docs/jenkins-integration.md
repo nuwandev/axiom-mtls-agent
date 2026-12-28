@@ -4,9 +4,8 @@ This guide explains how a CI/CD system — Jenkins is used as the concrete
 example, but the same flow applies to any system that can make an HTTPS
 request with a client certificate — triggers and monitors Axiom actions.
 
-There is no Jenkins plugin or shared library yet (deliberately — see
-[Status](#status) below). This is the raw HTTP flow; wrap it in whatever
-your pipeline tooling makes convenient.
+For Jenkins, use the [shared library](#jenkins-shared-library). For anything else,
+follow the raw HTTP flow, which the library wraps.
 
 ## Basic flow
 
@@ -43,86 +42,71 @@ pipeline definition checked into source control — reference them via your
 CI system's credential store (e.g. Jenkins Credentials) the same way you
 would any other secret material.
 
-## Example: trigger, poll, fail on error, fetch logs on failure
+## Jenkins shared library
+
+`axiomRun` triggers one action, waits for it, prints its output if it fails, and
+fails the build with the reason.
+
+**Set it up once.** In *Manage Jenkins > System > Global Trusted Pipeline
+Libraries* add a library:
+
+| Field | Value |
+|---|---|
+| Name | `axiom` |
+| Default version | a release tag, for example `v2.5.0` |
+| Retrieval method | Modern SCM, Git, `https://github.com/nuwandev/axiom-mtls-agent.git` |
+| Library Path | `integrations/jenkins/` |
+
+Then add the CA certificate, client certificate and client key as three *Secret
+file* credentials. It uses the Pipeline and Credentials Binding plugins, and the
+build agent needs `sh` and `curl`, so it must be a Linux or other Unix agent. The
+Axiom host it calls can be Linux or Windows.
+
+**Use it:**
 
 ```groovy
+@Library('axiom') _
+
 pipeline {
     agent any
-
-    environment {
-        AXIOM_URL = 'https://axiom-agent.internal.example:8443'
-        // Reference certificate material from your credential store —
-        // never hardcode paths/contents in the pipeline definition.
-        AXIOM_CA   = credentials('axiom-ca-cert')
-        AXIOM_CERT = credentials('axiom-client-cert')
-        AXIOM_KEY  = credentials('axiom-client-key')
-    }
-
     stages {
-        stage('Trigger action') {
+        stage('Deploy') {
             steps {
-                script {
-                    def triggerBody = '{"parameters":{"image_tag":"' + env.BUILD_TAG + '"}}'
-                    def response = sh(
-                        script: """
-                            curl -sS --fail \
-                              --cacert "$AXIOM_CA" --cert "$AXIOM_CERT" --key "$AXIOM_KEY" \
-                              -X POST "${AXIOM_URL}/v1/actions/your.deploy" \
-                              -H 'Content-Type: application/json' \
-                              -d '${triggerBody}'
-                        """,
-                        returnStdout: true
-                    ).trim()
-
-                    def job = readJSON text: response
-                    def jobId = job.job_id
-                    echo "Axiom job: ${jobId}"
-
-                    // Poll until terminal. See "Polling interval" below for
-                    // why this uses a fixed interval, not a tight loop.
-                    def status = 'queued'
-                    def maxAttempts = 60   // e.g. 60 * 10s = 10 minutes; size
-                                            // this to comfortably exceed the
-                                            // action's own configured timeout
-                    for (int i = 0; i < maxAttempts; i++) {
-                        sleep(time: 10, unit: 'SECONDS')
-                        def statusResponse = sh(
-                            script: """
-                                curl -sS --fail \
-                                  --cacert "$AXIOM_CA" --cert "$AXIOM_CERT" --key "$AXIOM_KEY" \
-                                  "${AXIOM_URL}/v1/jobs/${jobId}"
-                            """,
-                            returnStdout: true
-                        ).trim()
-                        def jobStatus = readJSON text: statusResponse
-                        status = jobStatus.status
-                        if (status in ['succeeded', 'failed', 'cancelled']) {
-                            if (status != 'succeeded') {
-                                // Fetch logs on failure so the failure is
-                                // visible without a separate manual step.
-                                def logs = sh(
-                                    script: """
-                                        curl -sS --fail \
-                                          --cacert "$AXIOM_CA" --cert "$AXIOM_CERT" --key "$AXIOM_KEY" \
-                                          "${AXIOM_URL}/v1/jobs/${jobId}/logs"
-                                    """,
-                                    returnStdout: true
-                                ).trim()
-                                echo "Axiom job ${jobId} logs:\n${logs}"
-                                error("Axiom action failed: status=${status}, reason=${jobStatus.error ?: 'see logs above'}")
-                            }
-                            break
-                        }
-                    }
-                    if (!(status in ['succeeded', 'failed', 'cancelled'])) {
-                        error("Axiom job ${jobId} did not reach a terminal state in time — check its status manually")
-                    }
-                }
+                axiomRun(
+                    url: 'https://axiom-agent.internal.example:8443',
+                    action: 'your.deploy',
+                    parameters: [image_tag: env.BUILD_TAG],
+                    caCredentialsId: 'axiom-ca-cert',
+                    certCredentialsId: 'axiom-client-cert',
+                    keyCredentialsId: 'axiom-client-key')
             }
         }
     }
 }
 ```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `url`, `action`, `caCredentialsId`, `certCredentialsId`, `keyCredentialsId` | required | |
+| `parameters` | none | Map of the action's parameters. Values are sent as strings and are not printed in the build log |
+| `timeoutSeconds` | `900` | How long to wait for the job. Set it above the action's own `timeout` |
+| `pollSeconds` | `10` | Time between status requests and between trigger attempts |
+| `triggerAttempts` | `5` | Attempts to trigger when the connection fails or the agent answers `429` or `5xx` |
+| `idempotencyKey` | a new key per call | Set it only if a second call must return the first call's job |
+| `showLogs` | `false` | Print the action's output on success too |
+
+In a scripted pipeline it returns a map with `jobId`, `status`, `exitCode` and
+`durationMs`.
+
+What to know about its behaviour:
+- Every attempt of one call sends the same `Idempotency-Key`, so a trigger whose
+  response was lost does not run twice. If the agent also restarts in between,
+  that holds only with `jobs.state_path` set.
+- `409` (an exclusive action is already running), `400`, `403` and `404` fail the
+  build at once.
+- If the wait times out or the build is aborted, the job **keeps running** on the
+  agent until it ends or reaches its own `timeout`. There is no cancel request.
+- A lost connection while waiting is retried until `timeoutSeconds`.
 
 ## Further examples
 
@@ -176,12 +160,11 @@ not confusing them:
   request blocks for the duration of the action itself. A short client
   timeout (a few seconds) on each individual call is appropriate; the
   *overall* pipeline stage's own timeout should instead comfortably
-  exceed the action's configured `timeout` (see the `maxAttempts` sizing
-  note in the example above).
+  exceed the action's configured `timeout` (`timeoutSeconds` in the shared library).
 
 ### Polling interval
 
-Poll on a fixed interval (the example above uses 10 seconds) rather than
+Poll on a fixed interval (the shared library uses 10 seconds) rather than
 tight-looping — `GET /v1/jobs/{job_id}` is cheap but there's no reason to
 hammer it faster than a human-meaningful status update needs. There is no
 webhook/callback mechanism and none is planned (see the project's
@@ -292,17 +275,14 @@ requested, not an inference Axiom made on your behalf.
 
 Fetch `GET /v1/jobs/{job_id}/logs` as soon as a job's terminal status is
 `failed` (or `cancelled`, if that's unexpected) and echo it into the
-Jenkins build log — see the example above. Don't fetch logs on every poll;
+Jenkins build log (the shared library does). Don't fetch logs on every poll;
 they're static once a job is running and only meaningfully change once
 it's finished, so fetching them only on failure (or once, after success,
 if you want a record) avoids unnecessary requests.
 
 ## Status
 
-This is intentionally just an HTTP-flow guide, not a packaged integration.
-A thin Jenkins shared library that wraps this pattern (handling
-certificate paths, JSON parsing, and polling once, instead of per
-pipeline) is a natural next step once this raw flow has seen real use —
-see the [README roadmap](../README.md#roadmap). It is not built yet, and
-no new Axiom API endpoints are needed to build it — everything above is
-implementable entirely from the existing four endpoints.
+`scripts/ci-jenkins-library.sh` runs the library in CI inside a real Jenkins LTS
+controller against a real Axiom agent: success, failure, refusal, an unreachable
+agent, parameters holding shell syntax, and a reused idempotency key. It has not
+been run on a Windows build agent, which it does not support.

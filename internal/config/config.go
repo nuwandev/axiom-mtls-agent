@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -56,6 +57,14 @@ const (
 	// MaxRejectionsPerMinuteMax bounds audit.max_rejections_per_minute; 0
 	// (the default) writes every rejection.
 	MaxRejectionsPerMinuteMax = 10000
+
+	// audit.max_bytes turns on rotation of the local audit file; 0 (the
+	// default) never rotates, so nothing is deleted unless asked for. The
+	// minimum keeps any single record well below one file.
+	MinAuditMaxBytes     = 1024 * 1024
+	MaxAuditMaxBytes     = 1 << 40
+	DefaultAuditMaxFiles = 10
+	MaxAuditMaxFiles     = 1000
 
 	// How long an Idempotency-Key is remembered after the request that
 	// first used it. A client retry arrives within seconds to minutes, so a
@@ -230,6 +239,10 @@ type auditConfig struct {
 	// MaxRejectionsPerMinute caps rejected-request records per identity
 	// (all unauthenticated peers share one count); 0 means no cap.
 	MaxRejectionsPerMinute int `yaml:"max_rejections_per_minute"`
+	// MaxBytes is the size at which the local file is rotated; 0 means never.
+	MaxBytes int64 `yaml:"max_bytes"`
+	// MaxFiles is how many rotated files are kept.
+	MaxFiles int `yaml:"max_files"`
 }
 
 type outputConfig struct {
@@ -296,6 +309,10 @@ type Config struct {
 	// identity can cause per minute; past it they are counted and summarised
 	// instead of written one by one. 0 means every rejection is written.
 	AuditMaxRejectionsPerMinute int
+	// AuditMaxBytes is the size at which the local audit file is rotated,
+	// keeping AuditMaxFiles old ones; 0 means it is never rotated.
+	AuditMaxBytes int64
+	AuditMaxFiles int
 
 	MaxOutputBytes    int
 	MaxJobHistory     int
@@ -343,6 +360,8 @@ func Load(path string) (*Config, error) {
 		AuditLogPath:                raw.Audit.Path,
 		AuditSyslog:                 raw.Audit.Syslog,
 		AuditMaxRejectionsPerMinute: raw.Audit.MaxRejectionsPerMinute,
+		AuditMaxBytes:               raw.Audit.MaxBytes,
+		AuditMaxFiles:               raw.Audit.MaxFiles,
 		MaxOutputBytes:              raw.Output.MaxBytes,
 		MaxJobHistory:               raw.Jobs.MaxHistory,
 		MaxConcurrentJobs:           raw.Jobs.MaxConcurrent,
@@ -355,6 +374,9 @@ func Load(path string) (*Config, error) {
 	}
 	if cfg.AuditLogPath == "" {
 		cfg.AuditLogPath = defaultAuditLogPath()
+	}
+	if cfg.AuditMaxBytes != 0 && cfg.AuditMaxFiles == 0 {
+		cfg.AuditMaxFiles = DefaultAuditMaxFiles
 	}
 	if cfg.MaxOutputBytes == 0 {
 		cfg.MaxOutputBytes = DefaultOutputBytes
@@ -450,6 +472,9 @@ func (c *Config) validate() error {
 		if c.JobStatePath == c.AuditLogPath {
 			return fmt.Errorf("jobs.state_path must not be the audit log")
 		}
+		if c.AuditMaxBytes != 0 && isRotatedName(c.JobStatePath, c.AuditLogPath) {
+			return fmt.Errorf("jobs.state_path must not be named like a rotated audit log, got %q", c.JobStatePath)
+		}
 		// Like the audit log, the state file lives where the service account
 		// legitimately owns the directory, so service ownership is accepted
 		// there; group/world-writable is not.
@@ -476,6 +501,15 @@ func (c *Config) validate() error {
 	}
 	if c.AuditMaxRejectionsPerMinute < 0 || c.AuditMaxRejectionsPerMinute > MaxRejectionsPerMinuteMax {
 		return fmt.Errorf("audit.max_rejections_per_minute must be between 0 (no cap) and %d, got %d", MaxRejectionsPerMinuteMax, c.AuditMaxRejectionsPerMinute)
+	}
+	if c.AuditMaxBytes != 0 && (c.AuditMaxBytes < MinAuditMaxBytes || c.AuditMaxBytes > MaxAuditMaxBytes) {
+		return fmt.Errorf("audit.max_bytes must be 0 (never rotate) or between %d and %d, got %d", MinAuditMaxBytes, MaxAuditMaxBytes, c.AuditMaxBytes)
+	}
+	if c.AuditMaxBytes == 0 && c.AuditMaxFiles != 0 {
+		return fmt.Errorf("audit.max_files has no effect without audit.max_bytes")
+	}
+	if c.AuditMaxFiles < 0 || c.AuditMaxFiles > MaxAuditMaxFiles {
+		return fmt.Errorf("audit.max_files must be between 1 and %d, got %d", MaxAuditMaxFiles, c.AuditMaxFiles)
 	}
 	if c.MaxTriggersPerMinute < 0 || c.MaxTriggersPerMinute > MaxTriggersPerMinuteMax {
 		return fmt.Errorf("jobs.max_triggers_per_minute must be between 0 (no limit) and %d, got %d", MaxTriggersPerMinuteMax, c.MaxTriggersPerMinute)
@@ -514,6 +548,17 @@ func (c *Config) validate() error {
 	}
 
 	return nil
+}
+
+// isRotatedName reports whether path is auditPath plus a rotation number. The
+// comparison ignores case because Windows file names do.
+func isRotatedName(path, auditPath string) bool {
+	prefix := auditPath + "."
+	if len(path) <= len(prefix) || !strings.EqualFold(path[:len(prefix)], prefix) {
+		return false
+	}
+	_, err := strconv.ParseUint(path[len(prefix):], 10, 32)
+	return err == nil
 }
 
 func validateAction(name string, a *Action, allowServiceOwned bool) error {

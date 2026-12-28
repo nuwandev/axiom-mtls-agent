@@ -58,6 +58,11 @@ PAGES = {
         "Trigger Axiom from Jenkins and other CI/CD systems",
         "Call the Axiom HTTPS API from Jenkins or any CI/CD system with a client certificate: trigger an action, poll the job, fetch logs.",
     ),
+    "docs/ssh-comparison.md": (
+        "ssh-comparison.md",
+        "Axiom or an SSH forced command for CI/CD deploys?",
+        "When an SSH forced command in authorized_keys is enough for CI/CD deploys, when the Axiom mTLS agent fits better, and what each one costs to run.",
+    ),
     "docs/security.md": (
         "security.md",
         "Axiom security model",

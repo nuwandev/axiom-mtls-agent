@@ -20,6 +20,10 @@ that down to exactly what's needed: a small, authenticated HTTP API that
 can trigger only a fixed, server-defined set of named actions — nothing
 else is reachable through it, ever.
 
+SSH can do part of this with a forced command, and for one or two fixed scripts
+that is the simpler choice. See
+[Axiom or an SSH forced command?](docs/ssh-comparison.md) for where each one fits.
+
 ## Security at a glance
 
 What the agent enforces, and where each property is exercised. Nothing here
@@ -153,7 +157,7 @@ Worth being explicit about, since it shapes how you deploy this:
 | `config.yaml` (agent identity, action definitions, authorization) | You, per server |
 | Action scripts (what `command:` actually points to) | You, per server |
 | Certificates (server + CA + client) | Your organization's PKI — see [`docs/certificates.md`](docs/certificates.md); Axiom only loads and verifies, never issues |
-| CI/CD integration (Jenkins or otherwise) | Your pipeline, calling the HTTP API — see [`docs/jenkins-integration.md`](docs/jenkins-integration.md) |
+| CI/CD integration (Jenkins or otherwise) | Your pipeline, calling the HTTP API or the [Jenkins shared library](docs/jenkins-integration.md#jenkins-shared-library) — see [`docs/jenkins-integration.md`](docs/jenkins-integration.md) |
 
 A target server receives a release binary plus its own config, certificates,
 and action scripts — **it does not need Go, Git, this source repository, or
@@ -362,7 +366,7 @@ a native service on the host OS.
 
 ## Current status
 
-Current release: **v2.4.0**. The API surface and config schema are stable
+Current release: **v2.5.0**. The API surface and config schema are stable
 within 2.x. 2.0 tightened several defaults (mandatory parameter patterns,
 handshake-level client certificates, owner-only job access, root-owned
 files); if you are upgrading from 1.x, read the breaking changes and
@@ -383,16 +387,18 @@ shipped. The v1.2.0 Windows Server 2022 and Windows 11 Pro validation record:
   Event Log on a Windows runner, and a real service run on Windows 11 Pro, but
   has not yet been run on a Windows Server 2022 host. On either platform, point it at your collector and confirm with
   [`docs/audit-validation.md`](docs/audit-validation.md).
-- The Docker/Kubernetes action path is implemented but not yet exercised end
-  to end, and third-party antivirus/EDR interoperability has not been tested.
+- A container deploy has been run end to end with rootless Podman 4.9 on Ubuntu
+  24.04 (WSL2), with the agent started by hand and not by the installed systemd
+  unit: start, replace, a real health check, and a missing image failing the job.
+  Docker and Kubernetes actions have not been exercised, and third-party
+  antivirus/EDR interoperability has not been tested.
 
 ## Roadmap
 
 - Broader Linux distribution validation (Ubuntu/Debian) alongside the
   RHEL-family matrix.
-- A thin CI integration (for example a Jenkins shared library) wrapping the
-  HTTP flow in [`docs/jenkins-integration.md`](docs/jenkins-integration.md);
-  the guide exists, the packaged wrapper does not.
+- An end-to-end run of the Docker and Kubernetes action paths under the installed
+  service (see the scope notes above for what has been run).
 
 None of these are commitments to add architecture the current design
 deliberately excludes; see [`CONTRIBUTING.md`](CONTRIBUTING.md) for what is

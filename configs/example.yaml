@@ -34,6 +34,10 @@ audit:
   #                                 # records one identity may cause per minute
   #                                 # (unauthenticated peers share one count);
   #                                 # the rest are counted in a summary record.
+  # max_bytes: 104857600   # optional, off (0) by default: rotate the file at this
+  # max_files: 10          # size and keep this many old ones; older are deleted.
+  #                        # Without it the file grows until the disk is full, and
+  #                        # then no action can run.
 
 # Both optional; shown here at their built-in defaults.
 output:

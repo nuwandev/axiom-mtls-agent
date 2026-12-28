@@ -56,7 +56,14 @@ func serveWithReload(ctx context.Context, cfg *config.Config, logger *slog.Logge
 		}
 		sinks = append(sinks, systemLogSink)
 	}
-	auditLogger, err := audit.Open(cfg.AuditLogPath, cfg.AgentID, sinks...)
+	rotation := audit.Rotation{
+		MaxBytes: cfg.AuditMaxBytes,
+		MaxFiles: cfg.AuditMaxFiles,
+		OnError: func(err error) {
+			logger.Error("audit log rotation failed; the current file keeps growing until this succeeds", "error", err)
+		},
+	}
+	auditLogger, err := audit.OpenRotating(cfg.AuditLogPath, cfg.AgentID, rotation, sinks...)
 	if err != nil {
 		return fmt.Errorf("opening audit log: %w", err)
 	}

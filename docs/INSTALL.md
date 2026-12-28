@@ -124,10 +124,10 @@ systemd unit in one step, and gives you real upgrade/uninstall support
 (`dnf upgrade` / `dnf remove`) instead of a manual script:
 
 ```bash
-curl -LO https://github.com/nuwandev/axiom-mtls-agent/releases/download/v2.4.0/axiom-2.4.0-1.x86_64.rpm
-curl -LO https://github.com/nuwandev/axiom-mtls-agent/releases/download/v2.4.0/SHA256SUMS
+curl -LO https://github.com/nuwandev/axiom-mtls-agent/releases/download/v2.5.0/axiom-2.5.0-1.x86_64.rpm
+curl -LO https://github.com/nuwandev/axiom-mtls-agent/releases/download/v2.5.0/SHA256SUMS
 sha256sum -c SHA256SUMS --ignore-missing
-sudo dnf install ./axiom-2.4.0-1.x86_64.rpm
+sudo dnf install ./axiom-2.5.0-1.x86_64.rpm
 ```
 
 (`aarch64` builds are published alongside the `x86_64` ones for arm64
@@ -158,21 +158,21 @@ a full checkout of this repository.
 
 ```bash
 # pick the asset matching your server's CPU
-curl -LO https://github.com/nuwandev/axiom-mtls-agent/releases/download/v2.4.0/axiom-v2.4.0-linux-amd64
-curl -LO https://github.com/nuwandev/axiom-mtls-agent/releases/download/v2.4.0/SHA256SUMS
+curl -LO https://github.com/nuwandev/axiom-mtls-agent/releases/download/v2.5.0/axiom-v2.5.0-linux-amd64
+curl -LO https://github.com/nuwandev/axiom-mtls-agent/releases/download/v2.5.0/SHA256SUMS
 sha256sum -c SHA256SUMS --ignore-missing
-chmod +x axiom-v2.4.0-linux-amd64
+chmod +x axiom-v2.5.0-linux-amd64
 
 # the installer and systemd unit are small text files pulled directly from
 # the tagged release, not the whole repo
-curl -LO https://raw.githubusercontent.com/nuwandev/axiom-mtls-agent/v2.4.0/scripts/install.sh
-curl -LO https://raw.githubusercontent.com/nuwandev/axiom-mtls-agent/v2.4.0/packaging/axiom.service
+curl -LO https://raw.githubusercontent.com/nuwandev/axiom-mtls-agent/v2.5.0/scripts/install.sh
+curl -LO https://raw.githubusercontent.com/nuwandev/axiom-mtls-agent/v2.5.0/packaging/axiom.service
 chmod +x install.sh
 
 # SYSTEMD_UNIT_SRC is required here: install.sh's default path assumes it's
 # still sitting inside the repo's scripts/ directory next to a sibling
 # packaging/ directory, which isn't true for a standalone download like this.
-sudo BIN_SRC=./axiom-v2.4.0-linux-amd64 SYSTEMD_UNIT_SRC=./axiom.service ./install.sh
+sudo BIN_SRC=./axiom-v2.5.0-linux-amd64 SYSTEMD_UNIT_SRC=./axiom.service ./install.sh
 ```
 
 Always verify the checksum (`sha256sum -c`) before running anything you
@@ -261,7 +261,7 @@ which client identities may call which actions.
 sudo install -o root -g axiom -m 0640 configs/example.yaml /etc/axiom/config.yaml
 
 # or, on a server with no checkout (matches §4a):
-curl -Lo config.yaml https://raw.githubusercontent.com/nuwandev/axiom-mtls-agent/v2.4.0/configs/example.yaml
+curl -Lo config.yaml https://raw.githubusercontent.com/nuwandev/axiom-mtls-agent/v2.5.0/configs/example.yaml
 sudo install -o root -g axiom -m 0640 config.yaml /etc/axiom/config.yaml
 
 sudo vi /etc/axiom/config.yaml
@@ -274,6 +274,9 @@ Key fields, see the example file for the full annotated reference:
 - `security.mtls.*` — the three certificate paths from §5.
 - `security.health.allow_anonymous` — off by default; only set `true` if a
   network health check literally cannot present a client certificate.
+- `audit.max_bytes` — off by default, so the audit file grows until the disk is
+  full, and then no action can run. Set it to have Axiom rotate the file (see
+  [`configuration.md`](configuration.md#audit-log)).
 - `audit.path` — defaults to `/var/log/axiom/audit.log`. On Ubuntu,
   `/var/log` is `root:syslog 0775` (group-writable), so Axiom refuses that
   default at startup: members of `syslog` could replace the audit directory.
@@ -600,7 +603,9 @@ sudo cp /usr/local/bin/axiom.previous /usr/local/bin/axiom
 sudo systemctl start axiom
 ```
 
-Rolling back from v2.3.0 to v2.2.0 needs `audit.max_rejections_per_minute`
+Rolling back from v2.5.0 needs `audit.max_bytes` and `audit.max_files` removed
+from the config first, because earlier versions refuse unknown keys. Rotated files
+stay where they are. Rolling back from v2.3.0 to v2.2.0 needs `audit.max_rejections_per_minute`
 removed from the configuration (v2.2.0 rejects unknown keys and will not
 start), and a `security.mtls.crl_file` that holds more than one CRL reduced to
 a single list: v2.2.0 reads only the first PEM block in the file and silently
