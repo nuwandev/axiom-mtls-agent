@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # Weekly even when nothing changes: govulncheck compares the code with a
+  # vulnerability database that does.
+  schedule:
+    - cron: "0 5 * * 1"
 
 permissions:
   contents: read
@@ -120,6 +124,19 @@ jobs:
               }
             }
           if ($bad) { exit 1 }
+
+  jenkins-library:
+    name: Jenkins library on a real Jenkins
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: "1.27.5"
+
+      - name: run the library against a real agent
+        run: bash scripts/ci-jenkins-library.sh
 
   rpm-package-smoke-test:
     name: RPM package builds

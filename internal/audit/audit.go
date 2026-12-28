@@ -104,26 +104,39 @@ type Sink interface {
 // cannot modify is what provides tamper resistance.
 type Logger struct {
 	agent string
-	mu    sync.Mutex
-	file  *os.File
+	path  string
 	sinks []Sink
+
+	mu       sync.Mutex
+	rotation Rotation
+	file     *os.File // nil only after it could not be reopened
+	size     int64
+	midLine  bool // the file ends in a partly written record
 }
 
 // Open opens (creating if necessary) the audit log at path for appending.
 // Records are also delivered to each sink; Close closes them.
 func Open(path, agent string, sinks ...Sink) (*Logger, error) {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o640)
-	if err != nil {
-		return nil, fmt.Errorf("opening audit log %q: %w", path, err)
+	return OpenRotating(path, agent, Rotation{}, sinks...)
+}
+
+// OpenRotating is Open with the local file kept within rotation's bounds.
+func OpenRotating(path, agent string, rotation Rotation, sinks ...Sink) (*Logger, error) {
+	l := &Logger{agent: agent, path: path, sinks: sinks, rotation: rotation}
+	if err := l.openFile(); err != nil {
+		return nil, err
 	}
-	return &Logger{agent: agent, file: f, sinks: sinks}, nil
+	return l, nil
 }
 
 // Close closes the local file and every sink, returning the first error.
 func (l *Logger) Close() error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	firstErr := l.file.Close()
+	var firstErr error
+	if l.file != nil {
+		firstErr = l.file.Close()
+	}
 	for _, s := range l.sinks {
 		if err := s.Close(); err != nil && firstErr == nil {
 			firstErr = err
@@ -166,18 +179,45 @@ func (l *Logger) Write(rec Record) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	// The cap-limited slice forces append to copy, so line stays free of the
-	// newline that only the file format needs.
-	if _, err := l.file.Write(append(line[:len(line):len(line)], '\n')); err != nil {
-		return fmt.Errorf("writing audit record: %w", err)
-	}
-	if err := l.file.Sync(); err != nil {
-		return fmt.Errorf("syncing audit record: %w", err)
+	if err := l.writeLine(line); err != nil {
+		return err
 	}
 	for _, s := range l.sinks {
 		if err := s.WriteRecord(line); err != nil {
 			return fmt.Errorf("forwarding audit record: %w", err)
 		}
+	}
+	return nil
+}
+
+// writeLine appends line to the local file and syncs it. A record left partly
+// written is kept, since an audit file is only ever added to, but it is closed
+// off with a newline so that the next record stays readable.
+func (l *Logger) writeLine(line []byte) error {
+	if l.file == nil {
+		if err := l.openFile(); err != nil {
+			return err
+		}
+	}
+	if err := l.rotate(int64(len(line)) + 1); err != nil {
+		return err
+	}
+	out := make([]byte, 0, len(line)+2)
+	if l.midLine {
+		out = append(out, '\n')
+	}
+	out = append(append(out, line...), '\n')
+
+	n, err := l.file.Write(out)
+	l.size += int64(n)
+	if n > 0 {
+		l.midLine = out[n-1] != '\n'
+	}
+	if err != nil {
+		return fmt.Errorf("writing audit record: %w", err)
+	}
+	if err := l.file.Sync(); err != nil {
+		return fmt.Errorf("syncing audit record: %w", err)
 	}
 	return nil
 }
