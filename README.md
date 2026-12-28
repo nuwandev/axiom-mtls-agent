@@ -33,7 +33,7 @@ depends on a client behaving well.
 | **No arbitrary execution** | Only actions declared in config can run. Scripts are executed directly (no shell) with a fixed minimal `PATH`; the agent's own environment is not inherited. |
 | **Validated parameters** | Each parameter must declare a pattern, matched against the whole value, and arrives only as an `AXIOM_PARAM_*` environment variable. Body size, parameter count and value length are capped. |
 | **Integrity of what runs** | At startup and at every reload the config, CA, optional CRL, server certificate and key, and every action script (and their parent directories) must be root-owned and not writable by others, with no symlinks; the private key must not be readable by other users. Otherwise the agent refuses to start, or the reload changes nothing. |
-| **Bounded resources** | Per-action timeouts kill the whole process tree; output is size-capped; `jobs.max_concurrent` caps running jobs and an optional per-identity trigger rate limit caps how often an identity may trigger (`429` beyond either); an optional `agent.listen.max_connections` caps open connections; exclusive actions cannot overlap. |
+| **Bounded resources** | Per-action timeouts kill the script and the processes it started, and whatever it left in the background is killed when it exits (on Linux, except a process that moved itself to a new session with `setsid`); output is size-capped; `jobs.max_concurrent` caps running jobs and an optional per-identity trigger rate limit caps how often an identity may trigger (`429` beyond either); an optional `agent.listen.max_connections` caps open connections; runs of an exclusive action do not overlap. |
 | **Audit that fails closed** | `accepted`, `started`, `finished` and `rejected` events (and `reloaded` / `reload_failed` for configuration reloads) are recorded (rejections optionally capped per identity, with a summary of the rest), secret-looking values are redacted, and an action does not run if its accept or start record cannot be written. Both platforms can also forward every record to the system log (journald/syslog on Linux, the Application event log on Windows) for a central collector. |
 | **Contained process** | Dedicated unprivileged account in a systemd sandbox (no capabilities, `NoNewPrivileges`, read-only filesystem except its log and state directories). On Windows: `NT SERVICE\axiom` virtual account, NTFS ACL checks, Job Object containment. |
 | **Small attack surface** | One static binary with two third-party modules (`yaml.v3`, `golang.org/x/sys`), four HTTP routes, no shell, no database, and no outbound network connections. |
@@ -220,6 +220,7 @@ which client identities may trigger which actions:
 ```yaml
 agent:
   id: example-uat-01
+  name: Example UAT Agent
   listen: { address: 0.0.0.0, port: 8443 }
 
 security:
@@ -361,7 +362,7 @@ a native service on the host OS.
 
 ## Current status
 
-Current release: **v2.3.1**. The API surface and config schema are stable
+Current release: **v2.4.0**. The API surface and config schema are stable
 within 2.x. 2.0 tightened several defaults (mandatory parameter patterns,
 handshake-level client certificates, owner-only job access, root-owned
 files); if you are upgrading from 1.x, read the breaking changes and

@@ -124,10 +124,10 @@ systemd unit in one step, and gives you real upgrade/uninstall support
 (`dnf upgrade` / `dnf remove`) instead of a manual script:
 
 ```bash
-curl -LO https://github.com/nuwandev/axiom-mtls-agent/releases/download/v2.3.1/axiom-2.3.1-1.x86_64.rpm
-curl -LO https://github.com/nuwandev/axiom-mtls-agent/releases/download/v2.3.1/SHA256SUMS
+curl -LO https://github.com/nuwandev/axiom-mtls-agent/releases/download/v2.4.0/axiom-2.4.0-1.x86_64.rpm
+curl -LO https://github.com/nuwandev/axiom-mtls-agent/releases/download/v2.4.0/SHA256SUMS
 sha256sum -c SHA256SUMS --ignore-missing
-sudo dnf install ./axiom-2.3.1-1.x86_64.rpm
+sudo dnf install ./axiom-2.4.0-1.x86_64.rpm
 ```
 
 (`aarch64` builds are published alongside the `x86_64` ones for arm64
@@ -137,7 +137,8 @@ This does exactly what `install.sh` (4b) does — same account, same
 filesystem layout in §2, same systemd unit — just via RPM scriptlets
 instead of a shell script, and it deliberately makes the same choices:
 does not generate certificates, does not touch `config.yaml`, does not
-start the service. Continue at §5.
+start the service. The annotated example configuration is installed as
+`/usr/share/doc/axiom/example.yaml`. Continue at §5.
 
 **Upgrading**: `sudo dnf upgrade ./axiom-<new-version>.x86_64.rpm` (or from
 a configured repo, `sudo dnf upgrade axiom`) — a running instance is not
@@ -157,21 +158,21 @@ a full checkout of this repository.
 
 ```bash
 # pick the asset matching your server's CPU
-curl -LO https://github.com/nuwandev/axiom-mtls-agent/releases/download/v2.3.1/axiom-v2.3.1-linux-amd64
-curl -LO https://github.com/nuwandev/axiom-mtls-agent/releases/download/v2.3.1/SHA256SUMS
+curl -LO https://github.com/nuwandev/axiom-mtls-agent/releases/download/v2.4.0/axiom-v2.4.0-linux-amd64
+curl -LO https://github.com/nuwandev/axiom-mtls-agent/releases/download/v2.4.0/SHA256SUMS
 sha256sum -c SHA256SUMS --ignore-missing
-chmod +x axiom-v2.3.1-linux-amd64
+chmod +x axiom-v2.4.0-linux-amd64
 
 # the installer and systemd unit are small text files pulled directly from
 # the tagged release, not the whole repo
-curl -LO https://raw.githubusercontent.com/nuwandev/axiom-mtls-agent/v2.3.1/scripts/install.sh
-curl -LO https://raw.githubusercontent.com/nuwandev/axiom-mtls-agent/v2.3.1/packaging/axiom.service
+curl -LO https://raw.githubusercontent.com/nuwandev/axiom-mtls-agent/v2.4.0/scripts/install.sh
+curl -LO https://raw.githubusercontent.com/nuwandev/axiom-mtls-agent/v2.4.0/packaging/axiom.service
 chmod +x install.sh
 
 # SYSTEMD_UNIT_SRC is required here: install.sh's default path assumes it's
 # still sitting inside the repo's scripts/ directory next to a sibling
 # packaging/ directory, which isn't true for a standalone download like this.
-sudo BIN_SRC=./axiom-v2.3.1-linux-amd64 SYSTEMD_UNIT_SRC=./axiom.service ./install.sh
+sudo BIN_SRC=./axiom-v2.4.0-linux-amd64 SYSTEMD_UNIT_SRC=./axiom.service ./install.sh
 ```
 
 Always verify the checksum (`sha256sum -c`) before running anything you
@@ -260,7 +261,7 @@ which client identities may call which actions.
 sudo install -o root -g axiom -m 0640 configs/example.yaml /etc/axiom/config.yaml
 
 # or, on a server with no checkout (matches §4a):
-curl -Lo config.yaml https://raw.githubusercontent.com/nuwandev/axiom-mtls-agent/v2.3.1/configs/example.yaml
+curl -Lo config.yaml https://raw.githubusercontent.com/nuwandev/axiom-mtls-agent/v2.4.0/configs/example.yaml
 sudo install -o root -g axiom -m 0640 config.yaml /etc/axiom/config.yaml
 
 sudo vi /etc/axiom/config.yaml
@@ -513,8 +514,12 @@ The file is created with mode `0600`, replaced atomically when it is compacted
 (at start-up, and once it holds ten times `jobs.max_history` lines), and
 checked at start-up: a half-written last line, which is what a crash during a
 write leaves, is dropped, but any other damaged line stops Axiom from starting
-rather than silently losing history. A write failure is logged
-(`persisting job state failed`) and does not fail the job. The file is a
+rather than silently losing history. If a write fails while Axiom is running
+(a full disk, for example), what it left behind is removed before the next
+record, so it does not damage the file. Failing to write a job's status is
+logged (`persisting job state failed`) and does not fail the job. Failing to
+save an `Idempotency-Key` refuses the trigger with `500` and runs nothing, and
+the same key can be retried. The file is a
 convenience, not a record of truth: the service account that runs your scripts
 can also write it, and a job whose write failed is simply missing after a
 restart. It is restart-only configuration.
