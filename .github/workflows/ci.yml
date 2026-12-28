@@ -175,6 +175,8 @@ jobs:
           rpm -qlp /tmp/axiom-2.0.0~ci-1.x86_64.rpm > /tmp/rpm-contents.txt
           grep -qx '/usr/local/bin/axiom' /tmp/rpm-contents.txt
           grep -qx '/etc/systemd/system/axiom.service' /tmp/rpm-contents.txt
+          # postinstall.sh tells the operator to start from this file.
+          grep -qx '/usr/share/doc/axiom/example.yaml' /tmp/rpm-contents.txt
           echo "RPM contents look correct:"
           cat /tmp/rpm-contents.txt
 
