@@ -202,11 +202,12 @@ func (l *Logger) writeLine(line []byte) error {
 	if err := l.rotate(int64(len(line)) + 1); err != nil {
 		return err
 	}
-	out := make([]byte, 0, len(line)+2)
+	var out []byte
 	if l.midLine {
 		out = append(out, '\n')
 	}
-	out = append(append(out, line...), '\n')
+	out = append(out, line...)
+	out = append(out, '\n')
 
 	n, err := l.file.Write(out)
 	l.size += int64(n)

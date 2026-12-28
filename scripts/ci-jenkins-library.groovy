@@ -66,7 +66,8 @@ Thread.start {
         while (Jenkins.get().initLevel != InitMilestone.COMPLETED) {
             Thread.sleep(500)
         }
-        ACL.as2(ACL.SYSTEM2).withCloseable {
+        def context = ACL.as2(ACL.SYSTEM2)
+        try {
             configure()
             cases.eachWithIndex { c, i ->
                 def job = Jenkins.get().createProject(WorkflowJob, "case-${i}")
@@ -84,6 +85,8 @@ Thread.start {
                 out << 'FAIL a parameter was executed by the shell\n'
                 failed++
             }
+        } finally {
+            context.close()
         }
         out << "Jenkins ${Jenkins.version}\n"
     } catch (Throwable t) {

@@ -101,10 +101,10 @@ if [[ ! -f "$work/jenkins/out/result" ]]; then
   exit 1
 fi
 cat "$work/jenkins/out/result"
+tail -1 "$work/jenkins/out/result" | grep -qx "ALL PASSED" || exit 1
 runs="$(wc -l < "$work/agent/runs")"
 if [[ "$runs" != 2 ]]; then
   echo "FAIL: the counted action ran $runs times, want 2 (two calls with one key, then one without)"
   exit 1
 fi
 echo "ok   an idempotency key reused by a second call did not run the action again"
-tail -1 "$work/jenkins/out/result" | grep -qx "ALL PASSED"
