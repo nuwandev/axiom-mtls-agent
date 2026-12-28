@@ -146,7 +146,8 @@ boolean worthRetrying(int status) {
     return status == 0 || status == 429 || status >= 500
 }
 
-// Sends a POST when body is not empty, otherwise a GET.
+// Sends a POST when body is not empty, otherwise a GET. withEnv unsets a variable
+// that is given an empty value, so the script must expect both to be missing.
 Map request(String url, String body, String key) {
     String output = ''
     withEnv(["AXIOM_REQUEST_URL=${url}", "AXIOM_REQUEST_BODY=${body}", "AXIOM_REQUEST_KEY=${key}"]) {
@@ -155,7 +156,7 @@ set -u
 set -- -sS --connect-timeout 10 --max-time 60 \
   --cacert "$AXIOM_CA" --cert "$AXIOM_CERT" --key "$AXIOM_KEY" \
   -w '\\n%{http_code}' "$AXIOM_REQUEST_URL"
-if [ -n "$AXIOM_REQUEST_BODY" ]; then
+if [ -n "${AXIOM_REQUEST_BODY:-}" ]; then
   printf '%s' "$AXIOM_REQUEST_BODY" | curl "$@" -X POST --data-binary @- \
     -H 'Content-Type: application/json' -H "Idempotency-Key: $AXIOM_REQUEST_KEY" || printf '\\n000'
 else

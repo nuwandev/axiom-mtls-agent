@@ -4,6 +4,7 @@
 import com.cloudbees.plugins.credentials.CredentialsScope
 import com.cloudbees.plugins.credentials.SecretBytes
 import com.cloudbees.plugins.credentials.SystemCredentialsProvider
+import hudson.console.ConsoleNote
 import hudson.init.InitMilestone
 import hudson.security.ACL
 import jenkins.model.Jenkins
@@ -73,7 +74,7 @@ Thread.start {
                 def job = Jenkins.get().createProject(WorkflowJob, "case-${i}")
                 job.definition = new CpsFlowDefinition(c.script, true)
                 def run = job.scheduleBuild2(0).get()
-                def log = run.log
+                def log = ConsoleNote.removeNotes(run.log)
                 def problems = []
                 if (run.result.toString() != c.result) { problems << "result ${run.result}, want ${c.result}" }
                 (c.has ?: []).each { if (!log.contains(it)) { problems << "log lacks '${it}'" } }
