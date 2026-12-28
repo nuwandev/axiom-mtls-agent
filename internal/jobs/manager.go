@@ -38,6 +38,10 @@ const DefaultMaxConcurrent = 16
 // shutting down.
 const interruptedReason = "interrupted: agent shutting down"
 
+// keyNotSavedReason is recorded on a job refused after it was accepted because
+// its idempotency key could not be written to the state file.
+const keyNotSavedReason = "idempotency key could not be saved; action not started"
+
 // MaxOutputBytesDefault is used by callers (tests, mainly) that don't wire a
 // config-derived limit through NewManager's cfg argument.
 const MaxOutputBytesDefault = 2 * 1024 * 1024
@@ -235,6 +239,13 @@ func (m *Manager) releaseSlot() {
 // trigger (busy, over the global cap, shutting down, audit unavailable)
 // creates no job and leaves no lock or slot held.
 func (m *Manager) Trigger(ctx context.Context, actionName, identity string, params map[string]string) (*Job, error) {
+	return m.trigger(ctx, actionName, identity, params, nil)
+}
+
+// trigger is Trigger with an optional saveKey, called with the new job's ID
+// after the job is accepted and before anything runs. If it fails, the action
+// is not started.
+func (m *Manager) trigger(ctx context.Context, actionName, identity string, params map[string]string, saveKey func(jobID string) error) (*Job, error) {
 	action, ok := m.cfg.Actions[actionName]
 	if !ok {
 		return nil, fmt.Errorf("%w: %q", ErrUnknownAction, actionName)
@@ -299,6 +310,17 @@ func (m *Manager) Trigger(ctx context.Context, actionName, identity string, para
 	}
 
 	m.persistJob(job)
+	if saveKey != nil {
+		if err := saveKey(job.ID); err != nil {
+			cancel()
+			m.finishWithoutRunning(job, StatusFailed, keyNotSavedReason)
+			unlockLock()
+			m.writeFinished(job, StatusFailed, keyNotSavedReason)
+			m.removeJob(job.ID)
+			m.releaseSlot()
+			return nil, fmt.Errorf("saving idempotency key, refusing to start job: %w", err)
+		}
+	}
 	go m.run(runCtx, cancel, job, action, lock)
 
 	return job, nil

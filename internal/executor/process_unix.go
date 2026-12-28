@@ -52,13 +52,22 @@ func (unixContainment) terminate(cmd *exec.Cmd) {
 	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
 }
 
-// kill sends SIGKILL to the entire process group, ensuring a timed-out or
-// cancelled action cannot leave orphaned descendants running.
+// kill sends SIGKILL to the entire process group, ensuring an action cannot
+// leave orphaned descendants running, however it ended. The script itself may
+// already have been reaped: the kernel keeps its pid reserved as long as any
+// process is still in the group, so this cannot reach an unrelated process
+// while there is something to kill.
 func (unixContainment) kill(cmd *exec.Cmd) {
 	if cmd.Process == nil {
 		return
 	}
 	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+}
+
+// alive probes the group with signal 0, which delivers nothing. Only ESRCH
+// means the group is empty; EPERM means it holds a process we may not signal.
+func (unixContainment) alive(cmd *exec.Cmd) bool {
+	return cmd.Process != nil && syscall.Kill(-cmd.Process.Pid, 0) != syscall.ESRCH
 }
 
 func (unixContainment) release() {}

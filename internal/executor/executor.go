@@ -79,8 +79,11 @@ type processContainment interface {
 	// not cooperative but is the only tree-wide stop available to a
 	// service).
 	terminate(cmd *exec.Cmd)
-	// kill forcibly kills the whole tree.
+	// kill forcibly kills whatever is left of the whole tree. It is called
+	// on every path, including after the script exited on its own.
 	kill(cmd *exec.Cmd)
+	// alive reports whether any process of the tree is still running.
+	alive(cmd *exec.Cmd) bool
 	// release drops any OS resources held by the containment. It is always
 	// called, exactly once, before Run returns.
 	release()
@@ -112,7 +115,12 @@ func (r *Result) Duration() time.Duration {
 // Run starts spec.Command and waits for it to finish, for ctx to be
 // cancelled, or for spec.Timeout to elapse — whichever happens first. On
 // timeout or cancellation the complete process tree is killed (not just the
-// direct child) before Run returns.
+// direct child) before Run returns. Processes the script left in the background
+// are killed too when it exits on its own: once Run returns the job is finished
+// and its exclusive lock is released, so nothing of it may still be working.
+//
+// On unix "the tree" is the script's process group; a descendant that started
+// its own session (setsid) is outside it and is not reached.
 func Run(ctx context.Context, spec Spec) (*Result, error) {
 	if spec.MaxOutputBytes <= 0 {
 		return nil, fmt.Errorf("executor: MaxOutputBytes must be positive")
@@ -157,6 +165,7 @@ func Run(ctx context.Context, spec Spec) (*Result, error) {
 	select {
 	case runErr = <-waitErr:
 		// Process finished on its own before the deadline/cancellation.
+		cont.kill(cmd)
 	case <-timeoutCtx.Done():
 		if ctx.Err() != nil {
 			result.Cancelled = true
@@ -175,11 +184,15 @@ func Run(ctx context.Context, spec Spec) (*Result, error) {
 		// kills the Job Object, so waitErr fires immediately and the grace
 		// timer is never reached.
 		cont.terminate(cmd)
+		grace := time.After(TerminationGracePeriod)
 		select {
 		case <-waitErr:
 			// Exited in response to the cooperative stop (or was already
-			// force-killed, on Windows).
-		case <-time.After(TerminationGracePeriod):
+			// force-killed, on Windows). Its children get the rest of the
+			// grace period to do the same.
+			awaitTreeExit(cont, cmd, grace)
+			cont.kill(cmd)
+		case <-grace:
 			cont.kill(cmd)
 			// Reap, ignoring the exit error from a killed process. Bounded:
 			// a descendant that left the process group (setsid) can keep the
@@ -215,6 +228,23 @@ func Run(ctx context.Context, spec Spec) (*Result, error) {
 
 	result.ExitCode = cmd.ProcessState.ExitCode()
 	return result, nil
+}
+
+// treePollInterval is how often awaitTreeExit looks again: the kernel offers no
+// notification for processes that are not direct children.
+const treePollInterval = 50 * time.Millisecond
+
+// awaitTreeExit returns once nothing of the tree is running or deadline fires.
+func awaitTreeExit(cont processContainment, cmd *exec.Cmd, deadline <-chan time.Time) {
+	tick := time.NewTicker(treePollInterval)
+	defer tick.Stop()
+	for cont.alive(cmd) {
+		select {
+		case <-deadline:
+			return
+		case <-tick.C:
+		}
+	}
 }
 
 // cappedBuffer is an io.Writer that retains at most limit bytes and reports

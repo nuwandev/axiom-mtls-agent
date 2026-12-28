@@ -147,7 +147,8 @@ surface).
 A Windows **Job Object** with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` is the
 analogue of the unix process group **and** of `PR_SET_PDEATHSIG` — and it
 covers descendants the Linux Pdeathsig does not. `TerminateJobObject` kills
-the whole tree on timeout or cancellation; closing the job handle (which
+the whole tree on timeout or cancellation, and anything still running when the
+script exits; closing the job handle (which
 Axiom alone holds) kills it if Axiom itself dies uncontrolled.
 
 ## Accepted residual risks (Windows-specific)

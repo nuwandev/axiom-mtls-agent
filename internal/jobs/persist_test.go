@@ -239,3 +239,97 @@ func TestState_DisabledByDefaultWritesNothing(t *testing.T) {
 		t.Fatalf("CloseState without state: %v", err)
 	}
 }
+
+// The leftover of a failed write could not be removed at the time either. It
+// must be removed before anything else is appended, not written after.
+func TestStateStore_RetriesRemovingAPartialRecordBeforeTheNextAppend(t *testing.T) {
+	s := newStoreHoldingJobA(t)
+	moved := s.path + ".moved"
+	if _, err := s.file.Write([]byte(`{"type":"job","id":"01B`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(s.path, moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.append(jobRec(idB, StatusSucceeded, 2)); err == nil {
+		t.Fatal("append reported success although the write failed")
+	}
+	if err := os.Rename(moved, s.path); err != nil {
+		t.Fatal(err)
+	}
+	reopenAppend(t, s)
+	if err := s.append(jobRec(idC, StatusSucceeded, 3)); err != nil {
+		t.Fatal(err)
+	}
+	requireStoredJobs(t, s, idA, idC)
+}
+
+func TestState_AnIdempotentTriggerWhoseKeyCannotBeSavedRunsNothing(t *testing.T) {
+	dir := t.TempDir()
+	ran := filepath.Join(dir, "ran")
+	script := writeScript(t, dir, "deploy.sh", "echo ran >> "+ran+"\n")
+	actions := map[string]*config.Action{
+		"deploy": {Name: "deploy", Command: script, Timeout: 10 * time.Second, Concurrency: config.ConcurrencyExclusive},
+	}
+	m := newStateManager(t, dir, filepath.Join(dir, "jobs.state"), 100, actions)
+	if err := m.state.file.Close(); err != nil { // every state write now fails
+		t.Fatal(err)
+	}
+
+	id, _, err := m.TriggerIdempotent(context.Background(), "deploy", "ci", "build-1", nil)
+	if err == nil {
+		t.Errorf("accepted job %s although a retry after a restart would run it again", id)
+	}
+	m.running.Wait()
+	if _, err := os.Stat(ran); err == nil {
+		t.Fatal("the script ran although its idempotency key was not saved")
+	}
+	if n := jobCount(m); n != 0 {
+		t.Fatalf("jobs = %d, want 0: the caller was told nothing started", n)
+	}
+	auditLog, err := filepath.Glob(filepath.Join(dir, "audit-*.log"))
+	if err != nil || len(auditLog) != 1 {
+		t.Fatalf("audit logs = %v, err = %v", auditLog, err)
+	}
+	trail, err := os.ReadFile(auditLog[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(trail), `"event":"accepted"`) || !strings.Contains(string(trail), keyNotSavedReason) {
+		t.Fatalf("the audit trail must close the accepted job with the reason it never ran:\n%s", trail)
+	}
+
+	// Once the file is writable again the same key starts the job, so neither
+	// the key, the job slot nor the exclusive lock was left taken.
+	reopenAppend(t, m.state)
+	id, replayed, err := m.TriggerIdempotent(context.Background(), "deploy", "ci", "build-1", nil)
+	if err != nil || replayed {
+		t.Fatalf("retry: replayed=%v err=%v, want a new job", replayed, err)
+	}
+	if snap := waitForTerminal(t, m, id, 10*time.Second); snap.Status != StatusSucceeded {
+		t.Fatalf("retry ended %s: %s", snap.Status, snap.Error)
+	}
+}
+
+// Compaction only bounds the file's size. When it fails the record itself is
+// already saved, so the trigger must go ahead.
+func TestState_AFailedCompactionDoesNotRefuseATrigger(t *testing.T) {
+	dir := t.TempDir()
+	statePath := filepath.Join(dir, "jobs.state")
+	m := newStateManager(t, dir, statePath, 100, stateActions(t, dir))
+	m.state.compactAt = 1
+	// A non-empty directory where the temp file goes makes compaction fail.
+	if err := os.MkdirAll(filepath.Join(statePath+".tmp", "x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	id, _, err := m.TriggerIdempotent(context.Background(), "ok", "ci", "build-1", nil)
+	if err != nil {
+		t.Fatalf("trigger refused: %v", err)
+	}
+	if snap := waitForTerminal(t, m, id, 10*time.Second); snap.Status != StatusSucceeded {
+		t.Fatalf("job ended %s: %s", snap.Status, snap.Error)
+	}
+}

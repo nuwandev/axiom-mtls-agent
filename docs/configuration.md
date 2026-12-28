@@ -99,7 +99,7 @@ then.
 actions:
   your.action.name:
     command: /opt/axiom/actions/your-script.sh  # absolute path, no ./.. segments
-    timeout: 10m           # 1s–24h; the full process tree is killed on expiry
+    timeout: 10m           # 1s–24h; the script and what it started are killed on expiry
     concurrency: exclusive # "shared" (default) or "exclusive"
     parameters:
       image_tag:
@@ -189,8 +189,10 @@ The directory must not be writable by anyone but the service account and root
 Script output and parameter values are never written to it. After a restart the
 newest `jobs.max_history` jobs answer `GET /v1/jobs/{id}` with their recorded
 status; their `/logs` answer `410 Gone`; and a job that was queued or running
-at the time comes back `cancelled` with no duration. Write failures are logged
-and do not fail the job. The file is not a record of truth (the audit log is),
+at the time comes back `cancelled` with no duration. A failure to write a job's
+status is logged and does not fail the job. A failure to save an idempotency key
+does refuse the trigger (`500`, nothing runs): without the key on disk, a retry
+after a restart would run the action again. The file is not a record of truth (the audit log is),
 and a damaged file, other than a half-written last line, stops Axiom from
 starting. See [`INSTALL.md` §11](INSTALL.md#11-job-history-and-restart-behavior).
 It is restart-only. On Windows use a path in the service's writable data

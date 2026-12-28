@@ -8,6 +8,36 @@ backward-compatible additions bump minor; fixes bump patch.
 
 ## [Unreleased]
 
+## [2.4.0] — 2026-12-28
+
+Minor release: reliability fixes, no new settings and no configuration changes.
+One behaviour changes on Linux: what an action leaves running in the background
+is now killed when its script exits, so read the upgrade note under Changed
+before upgrading a Linux host.
+
+### Changed
+- Linux: processes an action leaves in the background are killed when its script
+  exits, as they already were on Windows. Before, the job was reported finished
+  and its exclusive lock released while they kept running, so the next run could
+  overlap them. **Upgrade note:** an action that starts a long-running process
+  with a plain `&` or `nohup` must hand it to a service manager instead (see
+  "Background processes" in `docs/actions.md`). A process that moves itself to a
+  new session (`setsid`) is still not reached.
+
+### Fixed
+- Linux: after a timeout or cancellation, a child that ignored `SIGTERM` was left
+  running if the script itself exited first. Children now get the rest of the
+  5-second grace period and are then killed.
+- With `jobs.state_path` set, an `Idempotency-Key` is saved before its action
+  starts, and the trigger is refused with `500` if it cannot be saved. Before,
+  the action ran anyway and a retry after a restart could run it a second time.
+- A failed write to the job state file (a full disk, for example) no longer
+  leaves a partial line that the next record was appended to, which stopped the
+  agent from starting again.
+- The README's sample configuration was missing the required `agent.name`.
+- The RPM installs `/usr/share/doc/axiom/example.yaml`, which the post-install
+  note now names; before, it pointed to a directory with no example in it.
+
 ## [2.3.1] — 2026-12-17
 
 Patch release: security hardening and fixes, no new settings. The stricter file

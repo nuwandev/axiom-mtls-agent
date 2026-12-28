@@ -240,7 +240,7 @@ does not call `Set-ExecutionPolicy` and persists nothing on the machine (see
 The capability process and everything it spawns are confined to a Windows
 **Job Object** created with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`. On timeout,
 cancellation, or an uncontrolled death of the Axiom process, the whole tree
-is terminated. A Windows service has no console, so there is no cooperative
+is terminated, and so is anything the script left running when it exits. A Windows service has no console, so there is no cooperative
 "SIGTERM-equivalent" grace phase — a timed-out capability's tree is
 terminated immediately. Write capability scripts to be safely re-runnable
 after an interrupted execution.

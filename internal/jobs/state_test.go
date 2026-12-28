@@ -177,3 +177,76 @@ func mustJSON(t *testing.T, r stateRecord) []byte {
 	}
 	return b
 }
+
+// failAppendLeaving makes the next append fail the way a disk that fills up
+// part way through a write does: some bytes reach the file, then an error.
+func failAppendLeaving(t *testing.T, s *stateStore, partial string) {
+	t.Helper()
+	if _, err := s.file.Write([]byte(partial)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.append(jobRec(idB, StatusSucceeded, 2)); err == nil {
+		t.Fatal("append reported success although the write failed")
+	}
+}
+
+// reopenAppend gives the store a working handle again, as when space is freed.
+func reopenAppend(t *testing.T, s *stateStore) {
+	t.Helper()
+	f, err := os.OpenFile(s.path, os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.file = f
+}
+
+func newStoreHoldingJobA(t *testing.T) *stateStore {
+	t.Helper()
+	s, _, err := openStateStore(filepath.Join(t.TempDir(), "jobs.state"), 10, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.rewrite(nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.append(jobRec(idA, StatusSucceeded, 1)); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func requireStoredJobs(t *testing.T, s *stateStore, want ...string) {
+	t.Helper()
+	if err := s.close(); err != nil {
+		t.Fatal(err)
+	}
+	_, recs, err := openStateStore(s.path, 10, time.Now)
+	if err != nil {
+		t.Fatalf("the agent could not restart on its own state file: %v", err)
+	}
+	if got := ids(recs, recordJob); strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("jobs after restart = %v, want %v", got, want)
+	}
+}
+
+func TestStateStore_AFailedWriteDoesNotDamageLaterRecords(t *testing.T) {
+	s := newStoreHoldingJobA(t)
+	failAppendLeaving(t, s, `{"type":"job","id":"01B`)
+	reopenAppend(t, s)
+	if err := s.append(jobRec(idC, StatusSucceeded, 3)); err != nil {
+		t.Fatal(err)
+	}
+	requireStoredJobs(t, s, idA, idC)
+}
+
+// A record that reached the file whole but was reported as failed must not
+// come back after a restart: the caller was told it does not exist.
+func TestStateStore_AFailedRecordIsNotFoundAfterARestart(t *testing.T) {
+	s := newStoreHoldingJobA(t)
+	failAppendLeaving(t, s, goodLine(idB)+"\n")
+	reopenAppend(t, s)
+	requireStoredJobs(t, s, idA)
+}

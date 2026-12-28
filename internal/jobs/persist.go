@@ -3,6 +3,7 @@ package jobs
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -108,6 +109,17 @@ func (m *Manager) Restored(jobID string) bool {
 	return ok && j.restored
 }
 
+// appendState saves one record. A failed compaction is logged and not returned,
+// because the record itself is already saved.
+func (m *Manager) appendState(r stateRecord) error {
+	err := m.state.append(r)
+	if errors.Is(err, errCompactionFailed) {
+		m.logger.Error("compacting the job state file failed; it keeps growing until this succeeds", "error", err)
+		return nil
+	}
+	return err
+}
+
 // persistJob records the job's current state. A failure is logged, not
 // returned: the job has already been decided, the state file only exists so
 // status survives a restart, and the audit log remains the durable record.
@@ -116,7 +128,7 @@ func (m *Manager) persistJob(job *Job) {
 		return
 	}
 	s := job.Snapshot()
-	err := m.state.append(stateRecord{
+	err := m.appendState(stateRecord{
 		Type:        recordJob,
 		ID:          s.ID,
 		Action:      s.Action,
@@ -134,12 +146,13 @@ func (m *Manager) persistJob(job *Job) {
 }
 
 // persistKey records an idempotency key so a retry after a restart still
-// finds the job it started.
-func (m *Manager) persistKey(k idempotencyKey, e idempotencyEntry) {
+// finds the job it started. Unlike persistJob it returns a failure: without the
+// key on disk, that retry would run the action a second time.
+func (m *Manager) persistKey(k idempotencyKey, e idempotencyEntry) error {
 	if m.state == nil {
-		return
+		return nil
 	}
-	err := m.state.append(stateRecord{
+	return m.appendState(stateRecord{
 		Type:        recordKey,
 		RequestedBy: k.identity,
 		Action:      k.action,
@@ -148,7 +161,4 @@ func (m *Manager) persistKey(k idempotencyKey, e idempotencyEntry) {
 		JobID:       e.jobID,
 		Expires:     e.expires,
 	})
-	if err != nil {
-		m.logger.Error("persisting idempotency key failed; a retry after a restart would run the action again", "job_id", e.jobID, "error", err)
-	}
 }

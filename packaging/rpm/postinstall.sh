@@ -58,7 +58,7 @@ if [ "$1" = "1" ]; then
 		fi
 	done
 	if [ ! -f "$ETC_DIR/config.yaml" ]; then
-		echo "NOTE: $ETC_DIR/config.yaml does not exist yet - see /usr/share/doc/axiom or docs/INSTALL.md"
+		echo "NOTE: $ETC_DIR/config.yaml does not exist yet - start from /usr/share/doc/axiom/example.yaml"
 		missing=1
 	fi
 	if [ "$missing" = "1" ]; then

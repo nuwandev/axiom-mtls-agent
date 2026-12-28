@@ -24,8 +24,10 @@ could be toggled.
   specifically listed as allowed to do.
 - **Execution boundary**: scripts run directly (never via a shell), with
   declared/validated parameters passed only as specific environment
-  variables. Timeouts kill the full process tree, not just the direct
-  child. The agent itself runs as a dedicated, unprivileged account inside
+  variables. A timeout kills the processes the script started, not just the
+  script, and whatever it left in the background is killed when it exits
+  (on Linux a process that called `setsid` is not reached; see
+  `THREAT-MODEL.md` §13). The agent itself runs as a dedicated, unprivileged account inside
   a hardened systemd sandbox and cannot modify its own binary, config,
   certificates, or action scripts. At startup Axiom enforces this layout:
   config, CA, server certificate/key and scripts must be root-owned and
