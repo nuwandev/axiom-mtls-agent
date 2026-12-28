@@ -119,3 +119,20 @@ would be unsafe (most deploys/rollbacks); leave the default `shared` for
 actions safe to run concurrently (e.g. a read-only status check). An
 exclusive action's second trigger while one is already running gets `409`
 immediately — Axiom does not queue it.
+
+## Background processes
+
+A job ends when its script exits. Anything the script started and left running
+is killed then, on both platforms, so that a finished job is really finished and
+the next run of an exclusive action does not overlap it. Wait for background
+work before exiting (`wait` in a shell script).
+
+To start something that must keep running, hand it to a service manager
+(`systemctl`, Docker, a Windows service) instead of backgrounding it. On Linux a
+process started with `setsid`, or by a tool that daemonizes that way, is outside
+the script's process group: Axiom does not stop it, neither when the script
+exits nor on timeout, and it runs until it exits or the `axiom` service stops.
+
+A background process that keeps the script's stdout or stderr open keeps the job
+running until it closes them or the timeout expires. Redirect its output if the
+script is not going to wait for it.

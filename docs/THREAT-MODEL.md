@@ -171,9 +171,11 @@ service's `ReadWritePaths`, etc. — see `packaging/axiom.service`). A
 genuinely malicious script that got past root-only script installation is
 already a compromise of the root-controlled install pipeline, not an Axiom
 control boundary.
-**Cannot:** exceed its configured `timeout` (the full process tree is
-killed on expiry — verified by an integration test that spawns a
-background child and confirms it doesn't outlive the timeout), produce
+**Cannot:** exceed its configured `timeout` or leave work running after it
+exits (its process group is killed on expiry, and again when the script exits
+on its own — verified by integration tests that spawn background children and
+confirm they outlive neither; a child that calls `setsid` leaves the group and
+is the exception, see §13), produce
 unbounded captured output (hard-capped per `output.max_bytes`), or run
 outside the concurrency policy declared for its action (`exclusive` actions
 are serialized via a per-action lock).
@@ -216,7 +218,8 @@ minutes) the same identity, action and key returns the original job with
 client retrying after a lost response; it does not stop an attacker, who
 can simply omit the header or choose a new key. Keys are held in memory and
 forgotten on restart unless `jobs.state_path` is set, and at most 10,000 are
-held at once.
+held at once. With it set, a key is on disk before its action starts, and a
+trigger whose key cannot be saved is refused.
 **What actually limits this:** (a) TLS itself — a replayed request requires
 either a MITM position on an already-authenticated mTLS channel (out of
 scope; equivalent to compromising the channel itself) or a captured
@@ -544,7 +547,9 @@ configure.
   writes and syncs a record). Contain these with network controls and systemd resource limits
   (`TasksMax`, `MemoryMax`, `LimitNOFILE`, `CPUQuota`); the shipped unit does
   not set them because the right values depend on what the actions run.
-- **Orphans:** after a timeout or cancel Axiom kills the action's process
-  group. A descendant that leaves the group (`setsid`) survives that; it is
-  covered on systemd by the unit's control-group kill on stop, and Axiom no
-  longer blocks on its inherited output pipes.
+- **Orphans:** when an action ends, by exiting, timing out or being cancelled,
+  Axiom kills what is left of its process group. A descendant that leaves the
+  group (`setsid`) survives that and can overlap the next run, even of an
+  `exclusive` action; it is covered on systemd by the unit's control-group kill
+  on stop, and after a timeout or cancel Axiom does not block on its inherited
+  output pipes.

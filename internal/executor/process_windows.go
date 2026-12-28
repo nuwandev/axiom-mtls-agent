@@ -136,6 +136,10 @@ func processExited(pid uint32) bool {
 func (w *windowsContainment) terminate(*exec.Cmd) { w.forceKill() }
 func (w *windowsContainment) kill(*exec.Cmd)      { w.forceKill() }
 
+// alive is always false: terminate has already killed the whole Job Object, so
+// there is no grace period to wait out.
+func (w *windowsContainment) alive(*exec.Cmd) bool { return false }
+
 func (w *windowsContainment) forceKill() {
 	if w.job != 0 {
 		_ = windows.TerminateJobObject(w.job, 1)

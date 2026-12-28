@@ -320,3 +320,73 @@ func TestRun_ReportsSignalThatKilledTheProcess(t *testing.T) {
 		t.Errorf("Signal=%q TimedOut=%v Cancelled=%v, want signal \"terminated\"", res.Signal, res.TimedOut, res.Cancelled)
 	}
 }
+
+func reportedPID(t *testing.T, res *Result) int {
+	t.Helper()
+	pid, err := strconv.Atoi(strings.TrimSpace(string(res.Stdout)))
+	if err != nil {
+		t.Fatalf("script did not report a pid: %q", res.Stdout)
+	}
+	return pid
+}
+
+func requireDies(t *testing.T, pid int) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if !processAlive(pid) {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	_ = syscall.Kill(pid, syscall.SIGKILL)
+	t.Fatalf("pid %d, started by the script, is still running after Run returned", pid)
+}
+
+// Once Run returns, the job is finished and its exclusive lock is released, so
+// work the script left in the background would overlap the next run.
+func TestRun_BackgroundChildDoesNotOutliveAScriptThatExits(t *testing.T) {
+	script := writeScript(t, "sleep 30 >/dev/null 2>&1 &\necho $!\nexit 0\n")
+	res, err := Run(context.Background(), Spec{Command: script, Timeout: 10 * time.Second, MaxOutputBytes: 1024})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.ExitCode != 0 || res.TimedOut {
+		t.Errorf("ExitCode=%d TimedOut=%v, want the script's own success", res.ExitCode, res.TimedOut)
+	}
+	requireDies(t, reportedPID(t, res))
+}
+
+// The script itself exits on SIGTERM, but a child that ignores it does not.
+func TestRun_TimeoutKillsAChildThatIgnoresTERM(t *testing.T) {
+	script := writeScript(t, "sh -c 'trap \"\" TERM; sleep 30' >/dev/null 2>&1 &\necho $!\nsleep 30\n")
+	start := time.Now()
+	res, err := Run(context.Background(), Spec{Command: script, Timeout: 500 * time.Millisecond, MaxOutputBytes: 1024})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if !res.TimedOut {
+		t.Errorf("expected TimedOut = true")
+	}
+	if elapsed := time.Since(start); elapsed > TerminationGracePeriod+3*time.Second {
+		t.Errorf("Run took %s, want it bounded by the grace period", elapsed)
+	}
+	requireDies(t, reportedPID(t, res))
+}
+
+// The grace period covers the whole tree: a child still cleaning up after
+// SIGTERM is not killed just because the script exited first.
+func TestRun_TimeoutLetsAChildFinishCleaningUp(t *testing.T) {
+	cleaned := filepath.Join(t.TempDir(), "cleaned")
+	script := writeScript(t, "sh -c 'trap \"sleep 1; touch "+cleaned+"; exit 0\" TERM; while :; do sleep 0.1; done' >/dev/null 2>&1 &\nsleep 30\n")
+	start := time.Now()
+	if _, err := Run(context.Background(), Spec{Command: script, Timeout: 500 * time.Millisecond, MaxOutputBytes: 1024}); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if _, err := os.Stat(cleaned); err != nil {
+		t.Errorf("the child was cut off before it finished cleaning up: %v", err)
+	}
+	if elapsed := time.Since(start); elapsed >= TerminationGracePeriod {
+		t.Errorf("Run took %s, want it to return once the tree has exited", elapsed)
+	}
+}

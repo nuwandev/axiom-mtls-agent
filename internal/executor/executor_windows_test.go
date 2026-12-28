@@ -6,9 +6,12 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 func writePS(t *testing.T, body string) string {
@@ -154,6 +157,31 @@ func TestRun_Windows_TimeoutKillsProcessTree(t *testing.T) {
 	time.Sleep(10 * time.Second)
 	if _, err := os.Stat(marker); err == nil {
 		t.Errorf("marker exists: a descendant process survived the Job Object termination")
+	}
+}
+
+// The counterpart of the unix test: a script that exits on its own takes what
+// it left in the background with it.
+func TestRun_Windows_BackgroundChildDoesNotOutliveAScriptThatExits(t *testing.T) {
+	body := "$p = Start-Process -PassThru -WindowStyle Hidden ping -ArgumentList '-n','60','127.0.0.1'\r\n" +
+		"Write-Output $p.Id\r\n" +
+		"exit 0\r\n"
+	res := run(t, Spec{Command: writePS(t, body)})
+	if res.ExitCode != 0 || res.TimedOut {
+		t.Fatalf("ExitCode=%d TimedOut=%v stderr=%q, want the script's own success", res.ExitCode, res.TimedOut, res.Stderr)
+	}
+	pid, err := strconv.ParseUint(strings.TrimSpace(string(res.Stdout)), 10, 32)
+	if err != nil {
+		t.Fatalf("script did not report a pid: %q", res.Stdout)
+	}
+	h, err := windows.OpenProcess(windows.SYNCHRONIZE|windows.PROCESS_TERMINATE, false, uint32(pid))
+	if err != nil {
+		return // no such process any more
+	}
+	defer windows.CloseHandle(h)
+	if ev, err := windows.WaitForSingleObject(h, 5000); err != nil || ev != windows.WAIT_OBJECT_0 {
+		_ = windows.TerminateProcess(h, 1)
+		t.Errorf("pid %d, started by the script, is still running after Run returned", pid)
 	}
 }
 
