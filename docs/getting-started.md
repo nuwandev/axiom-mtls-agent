@@ -81,8 +81,13 @@ If your client certificate has another Common Name, change `example-ci` under
 
 ```bash
 sudo systemctl enable --now axiom
+sleep 2
 systemctl status axiom --no-pager
 ```
+
+The pause matters: systemd reports the service as started before Axiom has checked
+its files and opened the port, so an immediate `status` can look fine even when the
+configuration is wrong.
 
 If it does not start, `sudo journalctl -u axiom -n 20` names the exact file or
 setting that is wrong.
