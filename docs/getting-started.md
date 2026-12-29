@@ -43,12 +43,14 @@ your organization's CA (see [`certificates.md`](certificates.md)).
 else: its key sits unprotected in the current directory.
 
 ```bash
-openssl req -x509 -newkey rsa:3072 -nodes -days 30 -subj "/CN=throwaway-ca" \
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
+  -days 30 -subj "/CN=throwaway-ca" \
   -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign" \
   -keyout ca.key -out ca.crt
 
 issue() { # file, common name, key usage, host name
-  openssl req -newkey rsa:3072 -nodes -subj "/CN=$2" -keyout "$1.key" -out "$1.csr"
+  openssl req -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
+    -subj "/CN=$2" -keyout "$1.key" -out "$1.csr"
   printf 'extendedKeyUsage=%s\nsubjectAltName=DNS:%s\n' "$3" "$4" > "$1.ext"
   openssl x509 -req -in "$1.csr" -CA ca.crt -CAkey ca.key -CAcreateserial -days 30 \
     -extfile "$1.ext" -out "$1.crt"
