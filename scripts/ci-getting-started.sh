@@ -42,7 +42,8 @@ fi
 
 # ------------------------------------------------------------------ inside
 grep -q 'dnf install' /work/block-01.sh || { echo "FAIL: the first block is no longer the install step"; exit 1; }
-dnf -y -q install sudo openssl curl /work/candidate.rpm >/dev/null
+# The image has curl-minimal, which conflicts with curl.
+dnf -y -q install sudo openssl procps-ng /work/candidate.rpm >/dev/null
 mkdir /root/guide && cd /root/guide
 
 echo "== the guide, block by block"
