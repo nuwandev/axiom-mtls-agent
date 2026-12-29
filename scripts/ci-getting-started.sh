@@ -29,8 +29,15 @@ if [[ "${1:-}" != "--inside" ]]; then
     [[ "$state" == running || "$state" == degraded ]] && break
     sleep 1
   done
-  docker exec axiom-ci-guide bash /work/guide.sh --inside
-  exit $?
+  status=0
+  docker exec axiom-ci-guide bash /work/guide.sh --inside > "$work/output" 2>&1 || status=$?
+  cat "$work/output"
+  # On GitHub Actions, also show a failure on the run's page.
+  if [[ "$status" -ne 0 && "${GITHUB_ACTIONS:-}" == "true" ]]; then
+    printf '::error title=getting-started.md, systemd %s::%s\n' "$state" \
+      "$(tail -c 5000 "$work/output" | sed -e 's/%/%25/g' -e 's/\r//g' | awk '{printf "%s%%0A", $0}')"
+  fi
+  exit "$status"
 fi
 
 # ------------------------------------------------------------------ inside
