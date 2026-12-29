@@ -8,6 +8,24 @@ backward-compatible additions bump minor; fixes bump patch.
 
 ## [Unreleased]
 
+### Added
+- `scripts/try-local.sh`: try Axiom on Linux or WSL without installing anything.
+- `docs/platforms.md`: what has been tested, on which system and version.
+
+### Changed
+- `docs/getting-started.md` is rewritten so that every command works as written,
+  including throwaway certificates for a trial. CI runs it on Rocky Linux 9 under
+  systemd.
+
+### Fixed
+- `docs/INSTALL.md` §4b did not download the `hello.world` script, so an agent
+  installed that way with the example configuration refused to start.
+- `docs/configuration.md` said that an action script may be owned by the service
+  account. It is refused unless `security.allow_service_owned_files` is set.
+- The documentation said that every rejected request is audited. Requests refused
+  with `401` or `403` are; those refused for their content, a busy action or a
+  limit are not.
+
 ## [2.5.0] — 2026-12-28
 
 Minor release. The new settings are optional and off by default, and an unchanged

@@ -19,7 +19,7 @@ through `/bin/sh -c` or any shell. On Windows Server it invokes the script
 through a single fixed, non-configurable command:
 
 ```
-powershell.exe -NoProfile -NonInteractive -File <command>
+powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File <command>
 ```
 
 with `command` (an approved `.ps1`) as the only variable element and no
@@ -108,9 +108,17 @@ sudo install -o root -g axiom -m 0750 my-action.sh /opt/axiom/actions/
 
 A deploy script should verify the deployed service is actually healthy
 before reporting success — "the launch command exited 0" is not the same
-as "the new version is serving traffic." See
-[`scripts/examples/`](../scripts/examples/) for a worked example that
-pulls, launches, and polls a real health check before exiting `0`.
+as "the new version is serving traffic". After starting it, poll its real health
+check for a bounded time, and exit non-zero if it never answers:
+
+```bash
+for _ in $(seq 1 30); do
+  curl -sf http://127.0.0.1:8080/health >/dev/null && exit 0
+  sleep 1
+done
+echo "the new version did not become healthy" >&2
+exit 1
+```
 
 ## Concurrency
 

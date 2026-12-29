@@ -1,225 +1,89 @@
 # Axiom mTLS Agent: Server Automation Over Mutual TLS, an SSH Alternative for CI/CD
 
-The Axiom mTLS agent is a small, open source server-side automation agent
-for Linux and Windows Server: a mutually-authenticated (mTLS) HTTPS API that lets a
-trusted system — a CI/CD controller, an internal automation tool — trigger
-predefined, server-local actions as a safer alternative to giving it SSH
-access. You configure what each action does — deploy, rollback, restart,
-or anything else — and Axiom itself knows nothing about what those actions
-actually do.
-
 [![CI](https://github.com/nuwandev/axiom-mtls-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/nuwandev/axiom-mtls-agent/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/nuwandev/axiom-mtls-agent)](https://github.com/nuwandev/axiom-mtls-agent/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+Axiom is a small agent you install on a server so that your CI/CD system can run
+**a few scripts you chose**, and nothing else. The pipeline calls an HTTPS API with
+a client certificate; it never gets a shell. One static binary, Linux and Windows.
+
+```bash
+curl --cacert ca.crt --cert client.crt --key client.key \
+  -X POST https://server:8443/v1/actions/your.deploy \
+  -d '{"parameters":{"image_tag":"v1.4.2"}}' -H 'Content-Type: application/json'
+# {"job_id":"06HC0MRPQRSW52Z0EH5ENVF9PW","status":"queued"}
+```
 
 ## The problem
 
-Giving a CI system SSH access to production servers so it can run deploy
-scripts is a common but blunt tool: the credential that grants "run the
-deploy script" also grants everything else a shell can do. Axiom narrows
-that down to exactly what's needed: a small, authenticated HTTP API that
-can trigger only a fixed, server-defined set of named actions — nothing
-else is reachable through it, ever.
+A CI system often gets an SSH key to production so that it can run a deploy script.
+That key can also do everything else the account can do, and so can anyone who steals it.
 
-SSH can do part of this with a forced command, and for one or two fixed scripts
-that is the simpler choice. See
+With Axiom, the credential can only start actions that the server's own
+configuration lists for it. A client chooses *which* action, never *what* runs.
+
+SSH can do part of this with a forced command, and for one or two fixed scripts that
+is the simpler choice. See
 [Axiom or an SSH forced command?](docs/ssh-comparison.md) for where each one fits.
 
-## Security at a glance
+## Try it
 
-What the agent enforces, and where each property is exercised. Nothing here
-depends on a client behaving well.
+On Linux or WSL, with Go, OpenSSL and curl. It installs nothing: a throwaway agent
+runs as your own user in a temporary directory.
 
-| Property | How it is enforced |
+```bash
+git clone https://github.com/nuwandev/axiom-mtls-agent.git
+cd axiom-mtls-agent
+bash scripts/try-local.sh
+```
+
+It triggers an action, reads the result, tries an action the client is not allowed,
+connects without a certificate, and prints the audit log (shortened here):
+
+```text
+1. Trigger an allowed action. The answer is a job ID, at once:
+   {"job_id":"06HC0MRPQRSW52Z0EH5ENVF9PW","status":"queued"}
+2. Ask for its result:
+   {"job_id":"06HC0MRP...","action":"hello.world","status":"succeeded","exit_code":0,...}
+3. The same certificate asks for an action it is not allowed:
+   HTTP 403 {"error":"action not permitted for this identity"}
+4. A client without a certificate does not get past the TLS handshake:
+   curl: (56) ... tlsv13 alert certificate required
+```
+
+## Install
+
+| | |
 |---|---|
-| **Mutual TLS, no tokens** | A client certificate signed by your CA is required during the TLS handshake (TLS 1.2+, forward-secret AEAD suites only), and the chain and `clientAuth` key usage are verified again on every request. Anonymous `/health` is off unless you enable it. |
-| **Default-deny authorization** | Each certificate identity has an explicit list of allowed actions. Unlisted identity or action: rejected. |
-| **Job isolation** | A job's status and output are readable only by the identity that triggered it; anyone else gets the same `404` as for an unknown id. |
-| **No arbitrary execution** | Only actions declared in config can run. Scripts are executed directly (no shell) with a fixed minimal `PATH`; the agent's own environment is not inherited. |
-| **Validated parameters** | Each parameter must declare a pattern, matched against the whole value, and arrives only as an `AXIOM_PARAM_*` environment variable. Body size, parameter count and value length are capped. |
-| **Integrity of what runs** | At startup and at every reload the config, CA, optional CRL, server certificate and key, and every action script (and their parent directories) must be root-owned and not writable by others, with no symlinks; the private key must not be readable by other users. Otherwise the agent refuses to start, or the reload changes nothing. |
-| **Bounded resources** | Per-action timeouts kill the script and the processes it started, and whatever it left in the background is killed when it exits (on Linux, except a process that moved itself to a new session with `setsid`); output is size-capped; `jobs.max_concurrent` caps running jobs and an optional per-identity trigger rate limit caps how often an identity may trigger (`429` beyond either); an optional `agent.listen.max_connections` caps open connections; runs of an exclusive action do not overlap. |
-| **Audit that fails closed** | `accepted`, `started`, `finished` and `rejected` events (and `reloaded` / `reload_failed` for configuration reloads) are recorded (rejections optionally capped per identity, with a summary of the rest), secret-looking values are redacted, and an action does not run if its accept or start record cannot be written. Both platforms can also forward every record to the system log (journald/syslog on Linux, the Application event log on Windows) for a central collector. |
-| **Contained process** | Dedicated unprivileged account in a systemd sandbox (no capabilities, `NoNewPrivileges`, read-only filesystem except its log and state directories). On Windows: `NT SERVICE\axiom` virtual account, NTFS ACL checks, Job Object containment. |
-| **Small attack surface** | One static binary with two third-party modules (`yaml.v3`, `golang.org/x/sys`), four HTTP routes, no shell, no database, and no outbound network connections. |
-| **Verifiable releases** | Built in GitHub Actions with commit-pinned actions and an exact Go toolchain, `govulncheck` and CodeQL code scanning (Linux and Windows code) in CI, GPG-signed `SHA256SUMS` and RPMs, SLSA build provenance, and a CycloneDX SBOM for the Linux and Windows binaries. The signing key is available only to the publish job, and a real release fails without it. See [`docs/verifying-downloads.md`](docs/verifying-downloads.md). |
+| **RHEL, Rocky, AlmaLinux, CentOS Stream** | RPM. [Getting started](docs/getting-started.md) goes from nothing to a triggered action |
+| **Other Linux with systemd** | Binary and install script: [`INSTALL.md` §4b](docs/INSTALL.md#4b-from-a-downloaded-binary-no-package-manager-no-repository-checkout) |
+| **Windows Server, Windows 10/11 Pro** | MSI, or zip with a readable script: [`INSTALL-WINDOWS.md`](docs/INSTALL-WINDOWS.md) |
 
-**How this is checked.** Unit and integration tests cover each rule above,
-including negative cases (no certificate, untrusted CA, expired or
-wrong-usage certificate, cross-identity job reads, injection-style
-parameters, oversized requests, audit failure). Real-host runs are not
-repeated for every release; each is recorded with the version it covered
-under [Supported platforms](#supported-platforms). See
-[`docs/development.md`](docs/development.md) for how the test layers are
-split.
-
-**Operating notes.** Callers authenticate with certificates from your own
-CA, so short-lived, per-pipeline certificates (and removing an identity from
-the config to cut it off) are the way to manage a credential's lifetime.
-Actions run as the service account, so give each one only the access it
-needs. For a centrally retained audit record, forward to your collector with
-the system-log sink (`audit.syslog`). See [`docs/THREAT-MODEL.md`](docs/THREAT-MODEL.md) for the
-full analysis.
+Downloads are on the [Releases](https://github.com/nuwandev/axiom-mtls-agent/releases)
+page, with [signed checksums](docs/verifying-downloads.md). The server needs no Go,
+Git or checkout of this repository.
 
 ## How it works
 
 ```text
-                         ┌──────────────────────┐
-                         │   Trusted CI system   │
-                         └───────────┬───────────┘
-                                     │  HTTPS + mutual TLS
-                                     ▼
-                         ┌──────────────────────┐
-                         │      Axiom agent      │
-                         │                        │
-                         │ authenticate (mTLS)    │
-                         │ authorize (identity →  │
-                         │   allowed actions)     │
-                         │ run the named action   │
-                         │ audit every request     │
-                         └───────────┬───────────┘
-                                     │ exec (no shell)
-                                     ▼
-                         ┌──────────────────────┐
-                         │  server-local script  │
-                         │  (yours — Axiom has   │
-                         │   no idea what's in it)│
-                         └──────────────────────┘
+   CI/CD system
+        │  HTTPS, client certificate required
+        ▼
+   Axiom agent    1. who is this?            certificate, verified against your CA
+        │         2. may they run this?      identity -> allowed actions, else 403
+        │         3. is the input valid?     each parameter against its pattern
+        │         4. record it, or refuse    audit log, before anything runs
+        ▼
+   your script    run directly, no shell, with a timeout
 ```
 
-Axiom is deliberately not a remote shell. There is no endpoint that accepts
-arbitrary commands, and there never will be — see
-[Why predefined actions](#why-predefined-actions-not-arbitrary-commands)
-below.
+Triggering returns a job ID at once and the script runs in the background. The client
+polls for the result, so a dropped connection does not lose a deploy.
 
-## Why predefined actions, not arbitrary commands
+### Configuration
 
-An API that runs whatever command a client sends is a remote shell with
-extra steps — its blast radius is "anything the service account can do."
-Axiom instead requires every action to be declared ahead of time, server-side,
-in config: a name, a script path, a timeout, a concurrency policy, and a
-schema for whatever parameters it accepts. A client can only ask for one of
-those named actions by name, with parameter values that pass their
-declared regex pattern. There is no code path from an HTTP request to
-`os/exec` that isn't a validated, pre-configured script path — this is a
-structural property of the implementation, not a policy that could be
-bypassed by a misconfigured flag.
-
-## Authentication: mutual TLS
-
-Every request (except an optionally-anonymous `/health`, off by default)
-requires a client certificate signed by a CA you configure. No bearer
-tokens, no API keys, no basic auth — the client's identity comes from its
-certificate's Common Name, verified against the full chain on every
-request.
-
-## Authorization: identity → allowed actions
-
-Each client identity maps to an explicit allowlist of action names in
-config. An identity with no entry, or an action not on its list, is
-rejected — there's no wildcard or implicit-allow. Different clients (say,
-CI pipelines for different applications) can be scoped to completely
-disjoint sets of actions, so a compromised credential for one pipeline
-can't reach another's.
-
-## Async jobs
-
-Triggering an action returns a job ID immediately; the action runs in the
-background. Poll for status and fetch captured (size-bounded) stdout/stderr
-separately:
-
-```http
-POST /v1/actions/{action}
-GET  /v1/jobs/{job_id}
-GET  /v1/jobs/{job_id}/logs
-GET  /health
-```
-
-That's the entire API surface. See [API reference](#api-reference) below
-for full request/response shapes.
-
-## Supported deployment model
-
-Axiom targets RHEL-family Linux servers (RHEL, Rocky Linux, AlmaLinux,
-CentOS Stream) running systemd, installed as a single static binary under
-a dedicated, unprivileged service account, hardened with a systemd sandbox
-(`ProtectSystem=strict`, no capabilities, no new privileges, and more —
-see [`packaging/axiom.service`](packaging/axiom.service)). See
-[Supported platforms](#supported-platforms) for the full picture and
-[Roadmap](#roadmap) for what's next.
-
-### What's the product vs. what's yours
-
-Worth being explicit about, since it shapes how you deploy this:
-
-| Piece | Owned by |
-|---|---|
-| The Axiom binary/release | This project |
-| `config.yaml` (agent identity, action definitions, authorization) | You, per server |
-| Action scripts (what `command:` actually points to) | You, per server |
-| Certificates (server + CA + client) | Your organization's PKI — see [`docs/certificates.md`](docs/certificates.md); Axiom only loads and verifies, never issues |
-| CI/CD integration (Jenkins or otherwise) | Your pipeline, calling the HTTP API or the [Jenkins shared library](docs/jenkins-integration.md#jenkins-shared-library) — see [`docs/jenkins-integration.md`](docs/jenkins-integration.md) |
-
-A target server receives a release binary plus its own config, certificates,
-and action scripts — **it does not need Go, Git, this source repository, or
-any development tooling installed.** See
-[Installation overview](#installation-overview) below.
-
-## Installation overview
-
-### Linux (RHEL-family)
-
-```bash
-# 1. build or download a release binary (see Releases)
-go build -o axiom ./cmd/axiom
-
-# 2. install: creates the service account, directories, binary, systemd unit
-sudo BIN_SRC=./axiom ./scripts/install.sh
-# on RHEL/Rocky/Alma/CentOS Stream, an RPM is also published per release —
-# `sudo dnf install ./axiom-<version>.x86_64.rpm` does the same thing, with
-# `dnf upgrade`/`dnf remove` for upgrades and uninstalls. See docs/INSTALL.md §4.
-
-# 3. provide your own certificates (Axiom never generates these)
-sudo install -o root -g axiom -m 0640 ca.crt server.crt /etc/axiom/certs/
-sudo install -o root -g axiom -m 0640 server.key /etc/axiom/certs/
-
-# 4. write /etc/axiom/config.yaml (start from configs/example.yaml)
-
-# 5. start it
-sudo systemctl enable --now axiom
-```
-
-Full walkthrough: [`docs/getting-started.md`](docs/getting-started.md).
-Complete reference (permissions, systemd hardening, SELinux, upgrade,
-rollback, uninstall, troubleshooting): [`docs/INSTALL.md`](docs/INSTALL.md).
-
-### Windows Server 2022 / Windows 10+ Pro
-
-```powershell
-# 1. download the release MSI or zip bundle (see Releases), then from an
-#    elevated PowerShell in the unpacked bundle directory:
-
-# recommended: double-click the MSI, or silently --
-msiexec /i axiom-<version>-windows-amd64.msi /qn
-# -- registers the service, applies ACLs, and auto-places the hello.world
-# example action, all in one step. Or, from the zip bundle:
-.\Install-Axiom.ps1
-
-# 2. provide your own certificates (Axiom never generates these)
-Copy-Item ca.crt, server.crt, server.key "$env:ProgramData\Axiom\certs\"
-
-# 3. edit C:\ProgramData\Axiom\config.yaml (the starter one is already there)
-
-# 4. start it
-Set-Service -Name axiom -StartupType Automatic; Start-Service -Name axiom
-```
-
-Full walkthrough: [`docs/INSTALL-WINDOWS.md`](docs/INSTALL-WINDOWS.md).
-
-## Configuration overview
-
-One YAML file declares the agent's identity, its mTLS material, its named
-actions (script path, timeout, concurrency, declared parameters), and
-which client identities may trigger which actions:
+One YAML file names the actions and who may run them:
 
 ```yaml
 agent:
@@ -243,6 +107,7 @@ actions:
   # your.action.name:
   #   command: /opt/axiom/actions/your-script.sh
   #   timeout: 10m
+  #   concurrency: exclusive
   #   parameters:
   #     some_param:
   #       type: string
@@ -251,56 +116,30 @@ actions:
 
 authorization:
   identities:
-    example-ci:
+    example-ci:              # the client certificate's Common Name
       actions: [hello.world]
 ```
 
-Full reference: [`docs/configuration.md`](docs/configuration.md). Complete
-annotated example: [`configs/example.yaml`](configs/example.yaml).
+A parameter reaches the script as an environment variable, `AXIOM_PARAM_SOME_PARAM`,
+never as part of a command line. See [`configuration.md`](docs/configuration.md) for
+every setting and [`actions.md`](docs/actions.md) for writing scripts.
 
-## Example action
+### Why predefined actions, not arbitrary commands
 
-An action is just a name pointing at a script Axiom runs directly (never
-through a shell). Declared parameters arrive as `AXIOM_PARAM_<NAME>`
-environment variables — never interpolated into a command line. Axiom
-ships exactly one example, `hello-world` — a zero-dependency, side-effect-
-free script that just confirms the whole chain works; Axiom has no opinion
-on what a *real* action should do, so it ships no example of one:
+An API that runs whatever a client sends is a remote shell with extra steps. Axiom has
+no endpoint that accepts a command, and there will not be one. The only things it can
+execute are the script paths in its configuration, which only root (or an
+Administrator) can change.
 
-```bash
-#!/usr/bin/env bash
-set -euo pipefail
+### What's the product vs. what's yours
 
-echo "Hello from Axiom!"
-echo "Ran on $(hostname) at $(date -Is)"
-exit 0
-```
-
-See [`scripts/examples/`](scripts/examples/) for the shipped `hello-world`
-script (both PowerShell and bash), and [`docs/actions.md`](docs/actions.md)
-for the full model — including declared parameters and a template for
-writing your own.
-
-## Example API request and job flow
-
-```bash
-# Trigger — returns immediately
-curl --cacert ca.crt --cert client.crt --key client.key \
-  -X POST https://agent:8443/v1/actions/hello.world \
-  -H 'Content-Type: application/json' -d '{}'
-# {"job_id":"01J...","status":"queued"}
-
-# Poll
-curl --cacert ca.crt --cert client.crt --key client.key \
-  https://agent:8443/v1/jobs/01J...
-# {"job_id":"01J...","action":"hello.world","status":"succeeded",
-#  "exit_code":0,"started_at":"...","finished_at":"...","duration_ms":48123}
-
-# Logs
-curl --cacert ca.crt --cert client.crt --key client.key \
-  https://agent:8443/v1/jobs/01J.../logs
-# {"stdout":"...","stderr":"","stdout_truncated":false,"stderr_truncated":false}
-```
+| Piece | Owned by |
+|---|---|
+| The Axiom binary/release | This project |
+| `config.yaml` (agent identity, action definitions, authorization) | You, per server |
+| Action scripts (what `command:` actually points to) | You, per server |
+| Certificates (server + CA + client) | Your organization's PKI — see [`docs/certificates.md`](docs/certificates.md); Axiom only loads and verifies, never issues |
+| CI/CD integration (Jenkins or otherwise) | Your pipeline, calling the HTTP API or the [Jenkins shared library](docs/jenkins-integration.md#jenkins-shared-library) — see [`docs/jenkins-integration.md`](docs/jenkins-integration.md) |
 
 ## API reference
 
@@ -314,106 +153,73 @@ curl --cacert ca.crt --cert client.crt --key client.key \
 That is the complete API. There is no endpoint that accepts an arbitrary
 command, by design.
 
-## Security notes
+From Jenkins, use the [shared library](docs/jenkins-integration.md#jenkins-shared-library).
 
-- **Certificates are external.** Axiom loads and verifies; it never issues,
-  renews, or rotates. See [`docs/certificates.md`](docs/certificates.md)
-  for the lifecycle boundary, a safe renewal flow (reload on `SIGHUP` or
-  `sc.exe control axiom paramchange`, no restart) and what to do if a client
-  certificate is compromised.
-- Full threat model, including what is explicitly out of scope and why:
-  [`docs/THREAT-MODEL.md`](docs/THREAT-MODEL.md). Report vulnerabilities per
-  [`SECURITY.md`](SECURITY.md), not as a public issue.
+## Security at a glance
 
-## Development / testing
+| Property | How it is enforced |
+|---|---|
+| **Mutual TLS, no tokens** | A client certificate signed by your CA is required during the TLS handshake (TLS 1.2+, forward-secret AEAD suites only), and the chain and `clientAuth` key usage are verified again on every request. Anonymous `/health` is off unless you enable it. |
+| **Default-deny authorization** | Each certificate identity has an explicit list of allowed actions. Unlisted identity or action: rejected. |
+| **Job isolation** | A job's status and output are readable only by the identity that triggered it; anyone else gets the same `404` as for an unknown id. |
+| **No arbitrary execution** | Only actions declared in config can run. Scripts are executed directly (no shell) with a fixed minimal `PATH`; the agent's own environment is not inherited. |
+| **Validated parameters** | Each parameter must declare a pattern, matched against the whole value, and arrives only as an `AXIOM_PARAM_*` environment variable. Body size, parameter count and value length are capped. |
+| **Integrity of what runs** | At startup and at every reload the config, CA, optional CRL, server certificate and key, and every action script (and their parent directories) must be root-owned and not writable by others, with no symlinks; the private key must not be readable by other users. Otherwise the agent refuses to start, or the reload changes nothing. |
+| **Bounded resources** | Per-action timeouts kill the script and the processes it started, and whatever it left in the background is killed when it exits (on Linux, except a process that moved itself to a new session with `setsid`); output is size-capped; `jobs.max_concurrent` caps running jobs and an optional per-identity trigger rate limit caps how often an identity may trigger (`429` beyond either); an optional `agent.listen.max_connections` caps open connections; runs of an exclusive action do not overlap. |
+| **Audit that fails closed** | `accepted`, `started`, `finished` and `rejected` events (and `reloaded` / `reload_failed` for configuration reloads) are recorded (rejections optionally capped per identity, with a summary of the rest), secret-looking values are redacted, and an action does not run if its accept or start record cannot be written. Both platforms can also forward every record to the system log (journald/syslog on Linux, the Application event log on Windows) for a central collector. |
+| **Contained process** | Dedicated unprivileged account in a systemd sandbox (no capabilities, `NoNewPrivileges`, read-only filesystem except its log and state directories). On Windows: `NT SERVICE\axiom` virtual account, NTFS ACL checks, Job Object containment. |
+| **Small attack surface** | One static binary with two third-party modules (`yaml.v3`, `golang.org/x/sys`), four HTTP routes, no shell, no database, and no outbound network connections. |
+| **Verifiable releases** | Built in GitHub Actions with commit-pinned actions and an exact Go toolchain, `govulncheck` and CodeQL code scanning (Linux and Windows code) in CI, GPG-signed `SHA256SUMS` and RPMs, SLSA build provenance, and a CycloneDX SBOM for the Linux and Windows binaries. The signing key is available only to the publish job, and a real release fails without it. See [`docs/verifying-downloads.md`](docs/verifying-downloads.md). |
 
-Requires Go 1.27.5+. Linux (or other unix) is the primary development host;
-the tree also builds and tests for `GOOS=windows` (see
-[`docs/development.md`](docs/development.md#windows)).
-
-```bash
-gofmt -l .
-go build ./...
-go vet ./...
-go test ./...
-go test ./... -race
-```
-
-See [`docs/development.md`](docs/development.md) for the distinction
-between these unit/integration tests and the real-RHEL-host validation
-this project also goes through before a release.
+Tests cover each of these, including the negative cases. The
+[threat model](docs/THREAT-MODEL.md) says what an attacker in each position can and
+cannot do, and what is left over. Report vulnerabilities as described in
+[`SECURITY.md`](SECURITY.md), not in a public issue.
 
 ## Supported platforms
 
-The release binary is static (`CGO_ENABLED=0`) with no libc dependency on
-Linux and no runtime dependency beyond what each OS ships by default, so the
-practical compatibility is wider than the validated matrix below — the
-table separates **what this implementation supports architecturally** from
-**what has actually been run end-to-end on a real host**.
+| Platform | Status |
+|---|---|
+| RHEL-family Linux with systemd | Supported. Tested on Rocky Linux 9, also with SELinux enforcing |
+| Ubuntu, Debian | Works; tested less. On Ubuntu, [`audit.path` must be moved](docs/INSTALL.md#6-configuration) |
+| Windows Server 2016 to 2025 | Supported. Tested on Windows Server 2022 |
+| Windows 10 and 11 Pro | Supported. Tested on Windows 11 Pro |
 
-| OS | Implementation support | Validated |
-|---|---|---|
-| RHEL-family Linux (RHEL, Rocky, Alma, CentOS Stream), systemd-managed | Yes: static binary, no distro-specific dependency beyond `systemd` | **Rocky Linux 9.8, SELinux enforcing**, v2.0.1: RPM install, upgrade from and rollback to v1.2.1, mTLS, job execution, concurrency limit, clean stop, uninstall (no SELinux denials; the service runs as `unconfined_service_t`, so containment comes from the systemd sandbox, not SELinux). Earlier releases were validated end to end on Rocky Linux 9 (see `docs/THREAT-MODEL.md`) |
-| Other systemd-based Linux (Ubuntu, Debian and derivatives) | Yes: same static binary and unit file layout; no RHEL-specific code path exists | Exercised on Debian 13 under systemd (v2.0.x RPM), and on Ubuntu 24.04 (WSL2) with `scripts/install.sh` and the shipped unit: start, `systemctl reload`, `Restart=on-failure` after `SIGKILL` with job state restored. Not part of the validated matrix. On Ubuntu `/var/log` is group-writable (`root:syslog 0775`), so the default `audit.path` is refused; set it to `/var/lib/axiom/audit.log` (see `docs/INSTALL.md`) |
-| Windows Server 2016 / 2019 / 2022 / 2025 | Yes — service account model (`NT SERVICE\*` virtual accounts), Job Objects, and `icacls`/`takeown.exe` are all available since Windows Server 2008 R2, well below this project's Go-toolchain floor of Windows Server 2016/Windows 10 (Go 1.21+ does not run on anything older); capability scripts always run under the Windows PowerShell 5.1 that ships by default on every supported release, independent of whether PowerShell 7 is also installed | **Windows Server 2022**, v1.2.0 development code: full end-to-end real-host pass (install → ACLs → service start → mTLS → SCM recovery → bad-config diagnostics → least-privilege → uninstall; see [`docs/WINDOWS-SERVER-2022-VALIDATION.md`](docs/WINDOWS-SERVER-2022-VALIDATION.md)) |
-| Windows 10 / 11 Pro (any edition with Services + PowerShell) | Yes: nothing depends on the "Server" edition | **Windows 11 Pro**, v2.0.1 MSI: service install and ACLs, mTLS, job execution, upgrade from the v1.2.1 MSI, rollback, clean stop. v2.3.0 code, installed with `Install-Axiom.ps1`: `sc.exe control axiom paramchange` reload (identity added with the same process and a running job kept; a restart-only change refused), crash recovery by the service manager with `jobs.state_path` restoring job state, and reload events 105/106 in the Application log. Windows 10/11's default PowerShell execution policy is handled by invoking each capability script with `-ExecutionPolicy Bypass` for that one fixed, ACL-protected invocation; the host policy is never changed (see [`docs/windows-security.md`](docs/windows-security.md)) |
-| Windows 7 / 8.1 / Server 2008 R2 / 2012 / 2012 R2 | **No** — the Go toolchain this project builds with (1.27) does not support running on these at all (Go dropped them in 1.21), independent of anything Axiom-specific | N/A |
+[`platforms.md`](docs/platforms.md) lists what was tested, with which version, and the
+known gaps: Windows binaries are not Authenticode-signed (SmartScreen warns), Docker
+and Kubernetes actions are untested (a Podman deploy has been run), and so is
+third-party antivirus.
 
-See [`docs/INSTALL-WINDOWS.md`](docs/INSTALL-WINDOWS.md) and
-[`docs/windows-security.md`](docs/windows-security.md) for the Windows
-install/security detail. Not WSL, not a container on either platform —
-a native service on the host OS.
+The API and the configuration schema are stable within 2.x. Coming from 1.x, read the
+breaking changes in the [`CHANGELOG`](CHANGELOG.md) and
+[`INSTALL.md` §14](docs/INSTALL.md#14-rollback) first.
 
-## Current status
+## Documentation
 
-Current release: **v2.5.0**. The API surface and config schema are stable
-within 2.x. 2.0 tightened several defaults (mandatory parameter patterns,
-handshake-level client certificates, owner-only job access, root-owned
-files); if you are upgrading from 1.x, read the breaking changes and
-migration steps in [`CHANGELOG.md`](CHANGELOG.md) and
-[`docs/INSTALL.md`](docs/INSTALL.md#14-rollback) first. A v1.2.1 example
-config starts unchanged under 2.x when it meets those requirements.
+| | |
+|---|---|
+| Start | [Getting started](docs/getting-started.md), [Axiom or SSH?](docs/ssh-comparison.md) |
+| Install and operate | [Linux](docs/INSTALL.md), [Windows](docs/INSTALL-WINDOWS.md), [certificates](docs/certificates.md), [audit forwarding](docs/audit-validation.md) |
+| Configure and call | [Configuration](docs/configuration.md), [actions](docs/actions.md), [Jenkins and other CI](docs/jenkins-integration.md), [Postman](docs/postman-testing.md) |
+| Security | [Overview](docs/security.md), [threat model](docs/THREAT-MODEL.md), [Windows](docs/windows-security.md), [verifying downloads](docs/verifying-downloads.md) |
 
-See [Releases](https://github.com/nuwandev/axiom-mtls-agent/releases) for what has
-shipped. The v1.2.0 Windows Server 2022 and Windows 11 Pro validation record:
-[`docs/WINDOWS-SERVER-2022-VALIDATION.md`](docs/WINDOWS-SERVER-2022-VALIDATION.md).
-
-**Scope notes:**
-- The Windows `.exe`/`.msi` are not Authenticode-signed, so SmartScreen
-  warns on first run; RPMs and `SHA256SUMS` are GPG-signed and releases
-  carry build provenance ([verification steps](docs/verifying-downloads.md)).
-- Audit forwarding is verified against journald on Linux. The Windows Event
-  Log sink is covered by unit tests, an automated test against the real
-  Event Log on a Windows runner, and a real service run on Windows 11 Pro, but
-  has not yet been run on a Windows Server 2022 host. On either platform, point it at your collector and confirm with
-  [`docs/audit-validation.md`](docs/audit-validation.md).
-- A container deploy has been run end to end with rootless Podman 4.9 on Ubuntu
-  24.04 (WSL2), with the agent started by hand and not by the installed systemd
-  unit: start, replace, a real health check, and a missing image failing the job.
-  Docker and Kubernetes actions have not been exercised, and third-party
-  antivirus/EDR interoperability has not been tested.
+The same pages are at <https://nuwandev.github.io/axiom-mtls-agent/>.
 
 ## Roadmap
 
-- Broader Linux distribution validation (Ubuntu/Debian) alongside the
-  RHEL-family matrix.
-- An end-to-end run of the Docker and Kubernetes action paths under the installed
-  service (see the scope notes above for what has been run).
+- Broader Linux distribution validation (Ubuntu/Debian).
+- An end-to-end run of Docker and Kubernetes actions under the installed service.
 
-None of these are commitments to add architecture the current design
-deliberately excludes; see [`CONTRIBUTING.md`](CONTRIBUTING.md) for what is
+The project stays small on purpose; [`CONTRIBUTING.md`](CONTRIBUTING.md) lists what is
 out of scope.
 
-## Author
+## Contributing
+
+Questions, bug reports and pull requests are welcome. Reports from platforms marked
+"tested less" are especially useful. See [`CONTRIBUTING.md`](CONTRIBUTING.md) and
+[`development.md`](docs/development.md).
+
+## Author and license
 
 Created and maintained by [Theekshana Nuwan](https://github.com/nuwandev)
-([@nuwandev](https://github.com/nuwandev)).
-
-## License
-
-[MIT](LICENSE)
-
-## Security reporting
-
-See [`SECURITY.md`](SECURITY.md). Please do not report vulnerabilities via
-public GitHub issues.
+([@nuwandev](https://github.com/nuwandev)). [MIT](LICENSE) licensed.

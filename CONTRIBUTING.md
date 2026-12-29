@@ -3,6 +3,17 @@
 Axiom is a small, deliberately boring codebase. Contributions that keep it
 that way are welcome.
 
+## Good ways to help
+
+- **Tell us where it runs.** Install it, then open a
+  [platform report](https://github.com/nuwandev/axiom-mtls-agent/issues/new?template=platform_report.yml),
+  above all for Ubuntu, Debian, Windows Server versions other than 2022, or an
+  action that uses Docker or Kubernetes. "Everything worked" is a useful report.
+- **Say where the docs lost you.** A step that was unclear or did not work is a
+  bug.
+- **Fix something** from the
+  [open issues](https://github.com/nuwandev/axiom-mtls-agent/issues).
+
 ## Before making a change
 
 For anything beyond a small fix, open an issue first to discuss the
@@ -30,6 +41,9 @@ go vet ./...
 go test ./...
 go test ./... -race
 ```
+
+To see a change working without installing anything, run
+`bash scripts/try-local.sh` (Linux or WSL).
 
 Format code with `gofmt` before committing; CI checks `gofmt -l .` is
 empty. See [`docs/development.md`](docs/development.md) for the full
@@ -59,6 +73,7 @@ Pre-flight (do these before tagging; each has bitten a release before):
 - README, the docs, `postman/`, the RPM description and the GitHub repo
   description/topics describe every supported platform (Linux and Windows)
   and carry no stale version numbers or "Linux only" wording.
+- `presentation/docs/index.md` names the new version under "Release described".
 - No company names, hostnames, secrets or opinionated example actions:
   `git grep -nIiE "backend-deploy|BEGIN .*PRIVATE KEY"` is empty and the
   only shipped example action is `hello.world`.

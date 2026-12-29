@@ -35,8 +35,8 @@ could be toggled.
   ancestor directory may be writable by another user. Concurrency is
   capped (`jobs.max_concurrent`) and, if configured, so is each identity's
   trigger rate (`jobs.max_triggers_per_minute`).
-- **Audit**: every accepted, started, finished, and rejected request is
-  written synchronously to a local log (past the optional
+- **Audit**: every accepted, started and finished job, and every request refused
+  with `401` or `403`, is written synchronously to a local log (past the optional
   `audit.max_rejections_per_minute`, rejections are counted in a per-minute
   summary record instead) and, with `audit.syslog: true`, also
   emitted to the system log (journald/syslog on Linux, the Application event

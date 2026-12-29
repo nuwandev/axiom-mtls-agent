@@ -78,6 +78,11 @@ PAGES = {
         "Axiom security model on Windows",
         "How Axiom is contained on Windows: virtual service account, NTFS ACL verification, Job Objects and PowerShell execution policy handling.",
     ),
+    "docs/platforms.md": (
+        "platforms.md",
+        "Axiom supported platforms and what has been tested",
+        "Which Linux distributions and Windows versions the Axiom mTLS agent supports, what has been tested on real hosts with which version, and the known gaps.",
+    ),
     "docs/verifying-downloads.md": (
         "verifying-downloads.md",
         "Verify Axiom release downloads: GPG, SHA256SUMS, SLSA, SBOM",

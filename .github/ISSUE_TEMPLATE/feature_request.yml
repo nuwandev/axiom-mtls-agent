@@ -1,0 +1,22 @@
+name: Feature request
+description: Suggest a change
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Axiom stays small on purpose. [CONTRIBUTING.md](https://github.com/nuwandev/axiom-mtls-agent/blob/main/CONTRIBUTING.md) lists what is out of scope.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do, and what gets in the way?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would solve it?
+  - type: textarea
+    id: workaround
+    attributes:
+      label: How do you handle it today?

@@ -64,11 +64,10 @@ for the outcome.
 Console runs on Windows (`axiom.exe` outside the service) have no reload
 trigger.
 
-Validation status: the `SIGHUP` path is covered by automated tests and was
-run end to end against the Linux binary. The `ExecReload` line in the systemd
-unit and the Windows `paramchange` handler are covered only by compilation;
-neither has been exercised under a real systemd or Service Control Manager
-yet.
+Validation status: both triggers are covered by automated tests of the reload
+itself. `systemctl reload` is run in CI against the installed service on Rocky
+Linux 9, and `paramchange` was run against the installed service on Windows 11
+Pro with the v2.3.0 code.
 
 ## Safe generic renewal flow
 

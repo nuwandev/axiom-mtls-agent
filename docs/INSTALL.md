@@ -25,10 +25,10 @@ Check your own enforcing host before going live.
 - Root (or sudo) access on that host, for the one-time install.
 - The `axiom` binary for linux/amd64 or linux/arm64 — downloaded from
   [Releases](https://github.com/nuwandev/axiom-mtls-agent/releases) (most operators;
-  see §4a), built from source (`go build ./cmd/axiom`; §4b), or obtained
+  see §4a), built from source (`go build ./cmd/axiom`; §4c), or obtained
   from your internal build pipeline. The target server itself needs none
   of Go, Git, or a repository checkout — just the binary plus the two
-  small files §4a fetches alongside it.
+  small files §4b fetches alongside it.
 - An internal CA and the ability to issue:
   - one server certificate for this Axiom agent (Subject/SAN matching how
     clients will reach it),
@@ -89,7 +89,8 @@ Handled by [`scripts/install.sh`](../scripts/install.sh), or manually:
 
 ```bash
 groupadd --system axiom
-useradd --system --no-create-home --shell /usr/sbin/nologin --gid axiom \
+useradd --system --no-create-home --home-dir /var/lib/axiom \
+  --shell /usr/sbin/nologin --gid axiom \
   --comment "Axiom automation agent" axiom
 ```
 
@@ -152,8 +153,9 @@ user/group in place (§16 covers removing those too, if you want to).
 
 ### 4b. From a downloaded binary (no package manager, no repository checkout)
 
-The target server needs the binary, `scripts/install.sh`, and
-`packaging/axiom.service` — nothing else. It does **not** need Go, Git, or
+The target server needs the binary, `scripts/install.sh`,
+`packaging/axiom.service` and the `hello.world` script that the example
+configuration refers to — nothing else. It does **not** need Go, Git, or
 a full checkout of this repository.
 
 ```bash
@@ -167,12 +169,13 @@ chmod +x axiom-v2.5.0-linux-amd64
 # the tagged release, not the whole repo
 curl -LO https://raw.githubusercontent.com/nuwandev/axiom-mtls-agent/v2.5.0/scripts/install.sh
 curl -LO https://raw.githubusercontent.com/nuwandev/axiom-mtls-agent/v2.5.0/packaging/axiom.service
+curl -LO https://raw.githubusercontent.com/nuwandev/axiom-mtls-agent/v2.5.0/scripts/examples/hello-world.sh.sample
 chmod +x install.sh
 
-# SYSTEMD_UNIT_SRC is required here: install.sh's default path assumes it's
-# still sitting inside the repo's scripts/ directory next to a sibling
-# packaging/ directory, which isn't true for a standalone download like this.
-sudo BIN_SRC=./axiom-v2.5.0-linux-amd64 SYSTEMD_UNIT_SRC=./axiom.service ./install.sh
+# The *_SRC paths are required here: install.sh's defaults assume it is still
+# inside a repository checkout, which isn't true for a standalone download.
+sudo BIN_SRC=./axiom-v2.5.0-linux-amd64 SYSTEMD_UNIT_SRC=./axiom.service \
+  HELLO_WORLD_SRC=./hello-world.sh.sample ./install.sh
 ```
 
 Always verify the checksum (`sha256sum -c`) before running anything you
@@ -188,7 +191,7 @@ requires signature verification, not just a checksum match.
 
 ```bash
 git clone https://github.com/nuwandev/axiom-mtls-agent.git
-cd axiom
+cd axiom-mtls-agent
 go build -o axiom ./cmd/axiom
 sudo BIN_SRC=./axiom ./scripts/install.sh
 ```
@@ -260,7 +263,10 @@ which client identities may call which actions.
 # from a repo checkout:
 sudo install -o root -g axiom -m 0640 configs/example.yaml /etc/axiom/config.yaml
 
-# or, on a server with no checkout (matches §4a):
+# or, after installing the RPM (§4a):
+sudo install -o root -g axiom -m 0640 /usr/share/doc/axiom/example.yaml /etc/axiom/config.yaml
+
+# or, on a server with neither (§4b):
 curl -Lo config.yaml https://raw.githubusercontent.com/nuwandev/axiom-mtls-agent/v2.5.0/configs/example.yaml
 sudo install -o root -g axiom -m 0640 config.yaml /etc/axiom/config.yaml
 
@@ -330,8 +336,7 @@ path — this is intentionally a hard failure, not a warning.
 
 Scripts receive their declared, validated parameters as environment
 variables named `AXIOM_PARAM_<NAME>` (upper-cased), plus `AXIOM_JOB_ID` and
-`AXIOM_ACTION`. See [`scripts/examples/hello-world.sh.sample`](../scripts/examples/hello-world.sh.sample)
-for a worked example of reading them. Verifying real application health
+`AXIOM_ACTION`. See [`actions.md`](actions.md) for how to read them. Verifying real application health
 before exiting `0`, rather than just trusting a launch command's exit code,
 is the script's responsibility.
 
@@ -528,8 +533,8 @@ can also write it, and a job whose write failed is simply missing after a
 restart. It is restart-only configuration.
 
 **The audit log is the durable execution record.** Every accepted,
-started, finished (success/failure/timeout/cancelled), and rejected request
-is written there synchronously, and it survives process restarts. If a
+started and finished job (success/failure/timeout/cancelled), and every request
+refused with `401` or `403`, is written there synchronously, and it survives process restarts. If a
 caller needs to know what happened to a job across a restart boundary, that
 answer lives in `/var/log/axiom/audit.log`, whether or not `jobs.state_path`
 is set.
@@ -660,7 +665,7 @@ kept on disk by Axiom itself.
 | `403` on a request you expect to succeed | Client cert's Common Name isn't listed under `authorization.identities`, or doesn't list that specific action | Check the CN with `openssl x509 -in client.crt -noout -subject`; check it against config |
 | `404` on `POST /v1/actions/{name}` | Action name doesn't exist in config, or path had disallowed characters | Check `actions:` in config |
 | `409` on a trigger | That action is `concurrency: exclusive` and already running | `GET /v1/jobs/{id}` on the in-flight job, or check the audit log |
-| Job stuck in `running` past its expected duration | Should self-resolve at `timeout` — Axiom kills the full process tree, not just the direct child | If it doesn't resolve, that's a bug — check `journalctl` for executor errors |
+| Job stuck in `running` past its expected duration | Should self-resolve at `timeout` — Axiom kills the script and what it started (on Linux, except a process that called `setsid`) | If it doesn't resolve, that's a bug — check `journalctl` for executor errors |
 | `GET /v1/jobs/{id}` returns 404 for a job you triggered earlier | Axiom restarted since and `jobs.state_path` is not set (§11), or the job was evicted from the bounded history (`jobs.max_history`) | Check `/var/log/axiom/audit.log` for the durable record |
 | Action script fails but you can't see why | Fetch its captured output | `GET /v1/jobs/{id}/logs` |
 
