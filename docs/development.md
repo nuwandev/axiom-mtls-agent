@@ -54,8 +54,8 @@ things and none of them substitutes for another:
   `RPM package builds` job) — installs the published, signed v1.2.1 RPM in a
   Rocky Linux 9 container, runs mTLS and `hello.world` against the unchanged
   v1.2.1 config, upgrades to the candidate RPM, checks the ownership and
-  key-mode refusals, and rolls back. Containers have no init, so this does
-  not start the systemd unit.
+  key-mode refusals, and rolls back. This container has no init; the systemd
+  unit is started by the getting-started run described under CI below.
 - **Pre-release host runs** — for each release the published artifacts are
   also run on a real systemd host (the RHEL-family VM with SELinux enforcing,
   and Windows 11 Pro); results are summarized in `INSTALL.md` §9a and the
@@ -109,14 +109,21 @@ GitHub Actions (`.github/workflows/ci.yml`) runs, on every push/PR:
   `go vet ./...`, `go test ./...`, `go test ./... -race`, `govulncheck`, then
   a `GOOS=windows` cross-compile;
 - a Windows job: `go build`, `go vet`, `go test ./...`;
-- an RPM job: builds a throwaway RPM with nfpm and runs the RPM lifecycle
-  test above.
+- an RPM job: builds a throwaway RPM with nfpm, runs the RPM lifecycle test
+  above, then follows [`getting-started.md`](getting-started.md) command by
+  command on Rocky Linux 9 under systemd (`scripts/ci-getting-started.sh`) and
+  checks the installed service: account, reload, crash restart and stop;
+- a Jenkins job: runs the shared library in a real Jenkins controller
+  (`scripts/ci-jenkins-library.sh`).
+
+It also runs every Monday, so that `govulncheck` reports a vulnerability
+published after the last change.
 
 The release workflow (`release.yml`) can be dry-run without publishing via
 `workflow_dispatch`; see `CONTRIBUTING.md` ("Cutting a release").
 
-CI does not run the real-host validation tiers (systemd-managed RHEL host,
-Windows Server 2022 / Windows 11 Pro) — those stay deliberate, manual,
+CI does not run the real-host validation tiers (a RHEL-family host with SELinux
+enforcing, Windows Server 2022 / Windows 11 Pro) — those stay deliberate, manual,
 pre-release steps.
 
 CodeQL static analysis (`.github/workflows/codeql.yml`, `security-extended`

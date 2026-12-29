@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/nuwandev/axiom-mtls-agent/security/advisories/new
+    about: Report it privately, not as an issue.
+  - name: Documentation
+    url: https://nuwandev.github.io/axiom-mtls-agent/
+    about: Installation, configuration and troubleshooting.

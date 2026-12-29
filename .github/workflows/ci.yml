@@ -52,6 +52,9 @@ jobs:
       - name: go test -race
         run: go test ./... -race
 
+      - name: scripts/try-local.sh
+        run: bash scripts/try-local.sh
+
       - name: govulncheck
         # Reports only vulnerabilities in code this binary can actually reach,
         # against the exact Go toolchain and modules in use. Version pinned.
@@ -203,3 +206,7 @@ jobs:
       # container, so unit start-up is not covered here.
       - name: install, upgrade and roll back in a Rocky Linux 9 container
         run: bash scripts/ci-rpm-lifecycle.sh /tmp/axiom-2.0.0~ci-1.x86_64.rpm
+
+      # Every command of docs/getting-started.md, as written, under systemd.
+      - name: follow the getting-started guide on Rocky Linux 9
+        run: bash scripts/ci-getting-started.sh /tmp/axiom-2.0.0~ci-1.x86_64.rpm

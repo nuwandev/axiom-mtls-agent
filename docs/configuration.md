@@ -103,14 +103,13 @@ actions:
     concurrency: exclusive # "shared" (default) or "exclusive"
     parameters:
       image_tag:
-        type: string                          # only "string" in v1
+        type: string                          # only "string" is supported
         pattern: '^[a-zA-Z0-9._-]{1,128}$'    # validated before the script ever runs
         required: true
 ```
 
 - `command` must be an absolute, clean path to an existing, executable,
-  non-symlink file, owned by root (or the Axiom service account) and not
-  group/world-writable — checked all the way up the directory tree, not
+  non-symlink file, owned by root and not group/world-writable — checked all the way up the directory tree, not
   just the file itself. Axiom refuses to start otherwise.
 - `timeout` bounds how long the script may run before Axiom sends `SIGTERM`
   to its whole process group, waits a short fixed grace period, then

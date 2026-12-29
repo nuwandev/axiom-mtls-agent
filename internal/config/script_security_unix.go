@@ -98,7 +98,7 @@ func evaluateScriptSecurity(path string, isDir bool, mode os.FileMode, ownerUID,
 		return fmt.Errorf("%q is group- or world-writable (mode %s); scripts must not be modifiable by untrusted users", path, mode.Perm())
 	}
 	if ownerUID != 0 && ownerUID != expectedUID {
-		return fmt.Errorf("%q is not owned by root or the Axiom service account (owner uid %d); action scripts must be owned by the administrator account", path, ownerUID)
+		return fmt.Errorf("%q is not owned by root (owner uid %d); action scripts must be owned by the administrator account", path, ownerUID)
 	}
 	return nil
 }
@@ -130,8 +130,8 @@ func rejectSymlink(path string) error {
 
 // requireSecureParentDir walks every ancestor directory of target, from its
 // immediate parent up to (and including) the filesystem root, and requires
-// each to be owned by root or the Axiom service account and not
-// group/world-writable.
+// each to be owned by root (see trustedOwnerUID for the development opt-in)
+// and not group/world-writable.
 //
 // A file with perfectly safe ownership and permissions can still be
 // tampered with by an untrusted local user if any directory in its path is

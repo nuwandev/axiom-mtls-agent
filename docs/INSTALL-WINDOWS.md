@@ -164,9 +164,12 @@ Get-Service axiom
 
 Trigger `hello.world` first to confirm mTLS, authorization, PowerShell
 execution and the audit trail all actually work end-to-end before relying
-on a real action — see [`getting-started.md`](getting-started.md) §7 for
-the exact `curl`/`Invoke-WebRequest` calls (same request shape on both
-platforms).
+on a real action — see [`getting-started.md`](getting-started.md#5-trigger-an-action) for the
+exact calls (the same on both platforms; use `curl.exe` in Windows PowerShell,
+where `curl` is another command). To try it without a CA, create throwaway
+certificates as in [step 2 there](getting-started.md#2-certificates) on any
+machine with a Unix shell and OpenSSL, using this server's host name instead of
+`localhost`, and copy `ca.crt`, `server.crt` and `server.key` here.
 
 ---
 
@@ -316,8 +319,8 @@ on the running service, the service manager's recovery restarted it, the
 finished job kept its status, the job that was running came back `cancelled`,
 and its logs answered `410`.
 **`audit.log` is the durable execution record** either way — every accepted,
-started, finished (success/failure/timeout/cancelled), and rejected request
-is written there synchronously and survives restarts; if you need to know what
+started and finished job (success/failure/timeout/cancelled), and every request
+refused with `401` or `403`, is written there synchronously and survives restarts; if you need to know what
 happened to a job across a restart boundary, that's where the answer lives.
 
 Verify the listener itself from a client holding a valid, authorized

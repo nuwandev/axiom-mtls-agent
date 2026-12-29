@@ -1,0 +1,41 @@
+name: Bug report
+description: Something does not work as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Security vulnerability?** Do not report it here. Use a [private report](https://github.com/nuwandev/axiom-mtls-agent/security/advisories/new).
+        Remove host names, certificates, keys and parameter values from what you paste.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Axiom version
+      description: Output of `axiom -version`
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: Rocky Linux 9.8 / Windows Server 2022
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: "Linux: `journalctl -u axiom -n 50`. Windows: `%ProgramData%\\Axiom\\logs\\axiom.log` and the Application event log."
+      render: text

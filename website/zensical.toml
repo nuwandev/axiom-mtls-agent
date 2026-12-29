@@ -21,6 +21,7 @@ nav = [
     { "Linux" = "install-linux.md" },
     { "Windows" = "install-windows.md" },
     { "Verify downloads" = "verifying-downloads.md" },
+    { "Platforms" = "platforms.md" },
   ] },
   { "Reference" = [
     { "Configuration" = "configuration.md" },

@@ -1,0 +1,36 @@
+name: Platform report
+description: You ran Axiom somewhere, and it worked or it did not
+labels: [platform]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Reports like this extend the list in [platforms.md](https://github.com/nuwandev/axiom-mtls-agent/blob/main/docs/platforms.md). A report that everything worked is just as useful.
+  - type: input
+    id: os
+    attributes:
+      label: Operating system and version
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Axiom version and how you installed it
+      placeholder: 2.5.0, RPM
+    validations:
+      required: true
+  - type: checkboxes
+    id: worked
+    attributes:
+      label: What worked
+      options:
+        - label: Install
+        - label: The service starts
+        - label: Triggering `hello.world` and reading its result
+        - label: Your own action
+        - label: Reload (`systemctl reload axiom` or `sc.exe control axiom paramchange`)
+        - label: Upgrade from an earlier version
+  - type: textarea
+    id: notes
+    attributes:
+      label: What did not work, or needed a change

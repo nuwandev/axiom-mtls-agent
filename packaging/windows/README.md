@@ -14,8 +14,8 @@ It contains:
 No Internet access is required at install time or at runtime.
 
 **There is also an MSI** (`msi/Axiom.wxs` → `axiom-<version>-windows-amd64.msi`
-in a release, built by `scripts/build-release.sh` when `wix` is on the build
-machine — `dotnet tool install --global wix --version 5.0.2`; pin to v5, v7+
+in a release, built by `scripts/build-msi.sh` on a Windows machine with `wix`
+— `dotnet tool install --global wix --version 5.0.2`; pin to v5, v7+
 requires accepting a paid license just to build). It is a thin,
 double-clickable / Add-Remove-Programs / `msiexec`-silent-installable wrapper
 around the **same** `Install-Axiom.ps1` / `Uninstall-Axiom.ps1` in this

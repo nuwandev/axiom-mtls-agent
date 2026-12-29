@@ -1,7 +1,7 @@
 // Package audit writes a synchronous audit trail of every action request the
 // agent handles: accepted, started, finished (success, failure, timeout, or
-// cancellation), and rejected (authentication, authorization, or validation
-// failure).
+// cancellation), and rejected (authentication or authorization failure). A
+// request refused for its content, a busy action or a limit is not recorded.
 //
 // Two destinations exist, with different standing:
 //
